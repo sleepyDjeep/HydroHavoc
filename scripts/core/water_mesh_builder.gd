@@ -3,25 +3,27 @@ extends RefCounted
 
 ## Dynamically generates the 3D liquid mesh from heightfield water layers.
 ## Rebuilds surface quads and drop-skirts only where water volume exists.
+##
+## The mesh is assembled into packed arrays and handed to ArrayMesh directly. The previous
+## version drove a SurfaceTool with three calls per vertex (~18k GDScript calls for a full
+## grid) and then generated normals and tangents over the result; that rebuild rides on every
+## 30 Hz simulation tick, and at ~4.5 ms it was the most expensive part of the frame the tick
+## landed on. Normals are now the flat per-face normals a non-indexed SurfaceTool produces,
+## computed where the triangle is added, and tangents are gone because the water shader
+## samples no normal map.
 
 const GRID_SIZE: int = FluidSim.GRID_SIZE
 const HALF_GRID: float = GRID_SIZE * 0.5
 const MIN_WATER: float = 0.02
 
-var surface_tool: SurfaceTool
 var water_material: ShaderMaterial
 
 func _init(material: ShaderMaterial = null) -> void:
-	surface_tool = SurfaceTool.new()
 	water_material = material
 
 func build_mesh(sim: FluidSim) -> ArrayMesh:
-	surface_tool.clear()
-	surface_tool.begin(Mesh.PRIMITIVE_TRIANGLES)
-
 	var vert_axis: int = GRID_SIZE + 1
 
-	# Pre-sample whether cells have active water
 	var is_wet: PackedByteArray = PackedByteArray()
 	is_wet.resize(sim.CELL_COUNT)
 	var has_any_water: bool = false
@@ -33,34 +35,35 @@ func build_mesh(sim: FluidSim) -> ArrayMesh:
 			has_any_water = true
 
 	if not has_any_water:
-		# Return empty mesh if completely dry
-		var empty_mesh: ArrayMesh = surface_tool.commit()
-		return empty_mesh
+		return ArrayMesh.new()
 
-	# Precompute smoothed corner water surface heights
+	# Smoothed corner water surface heights, averaged over the wet cells touching the corner.
 	var corner_heights: PackedFloat32Array = PackedFloat32Array()
 	corner_heights.resize(vert_axis * vert_axis)
-
 	for cz in range(vert_axis):
 		for cx in range(vert_axis):
 			var sum: float = 0.0
 			var count: int = 0
-			for dy in range(-1, 1):
-				for dx in range(-1, 1):
-					var sx: int = cx + dx
-					var sy: int = cz + dy
-					if sim.is_in_bounds(sx, sy):
-						var idx: int = sim.get_index(sx, sy)
-						if is_wet[idx] == 1:
-							sum += sim.terrain[idx] + sim.water[idx]
-							count += 1
-			var c_idx: int = cz * vert_axis + cx
-			corner_heights[c_idx] = sum / float(max(count, 1)) if count > 0 else 0.0
+			for sy in range(cz - 1, cz + 1):
+				if sy < 0 or sy >= GRID_SIZE:
+					continue
+				var row: int = sy * GRID_SIZE
+				for sx in range(cx - 1, cx + 1):
+					if sx < 0 or sx >= GRID_SIZE:
+						continue
+					var idx: int = row + sx
+					if is_wet[idx] == 1:
+						sum += sim.terrain[idx] + sim.water[idx]
+						count += 1
+			corner_heights[cz * vert_axis + cx] = sum / float(max(count, 1)) if count > 0 else 0.0
 
-	# Generate surface quads for wet cells
+	var vertices: PackedVector3Array = PackedVector3Array()
+	var normals: PackedVector3Array = PackedVector3Array()
+	var uvs: PackedVector2Array = PackedVector2Array()
+
 	for z in range(GRID_SIZE):
 		for x in range(GRID_SIZE):
-			var cell_idx: int = sim.get_index(x, z)
+			var cell_idx: int = z * GRID_SIZE + x
 			if is_wet[cell_idx] == 0:
 				continue
 
@@ -79,37 +82,73 @@ func build_mesh(sim: FluidSim) -> ArrayMesh:
 			var uv01: Vector2 = Vector2(float(x) / GRID_SIZE, float(z + 1) / GRID_SIZE)
 			var uv11: Vector2 = Vector2(float(x + 1) / GRID_SIZE, float(z + 1) / GRID_SIZE)
 
-			_add_triangle(v00, v10, v11, uv00, uv10, uv11)
-			_add_triangle(v00, v11, v01, uv00, uv11, uv01)
+			_add_surface_triangle(vertices, normals, uvs, v00, v10, v11, uv00, uv10, uv11)
+			_add_surface_triangle(vertices, normals, uvs, v00, v11, v01, uv00, uv11, uv01)
 
 			# Perimeter water drop-skirts where water flows off the island edge
-			var t_h: float = sim.terrain[cell_idx]
 			if z == 0: # North drop
-				_add_triangle(v00, v10, Vector3(v10.x, -2.0, v10.z), uv00, uv10, uv10)
-				_add_triangle(v00, Vector3(v10.x, -2.0, v10.z), Vector3(v00.x, -2.0, v00.z), uv00, uv10, uv00)
+				_add_skirt_triangle(vertices, normals, uvs, v00, v10, Vector3(v10.x, -2.0, v10.z),
+					uv00, uv10, uv10, Vector3(0.0, 0.0, -1.0))
+				_add_skirt_triangle(vertices, normals, uvs, v00, Vector3(v10.x, -2.0, v10.z), Vector3(v00.x, -2.0, v00.z),
+					uv00, uv10, uv00, Vector3(0.0, 0.0, -1.0))
 			if z == GRID_SIZE - 1: # South drop
-				_add_triangle(v11, v01, Vector3(v01.x, -2.0, v01.z), uv11, uv01, uv01)
-				_add_triangle(v11, Vector3(v01.x, -2.0, v01.z), Vector3(v11.x, -2.0, v11.z), uv11, uv01, uv11)
+				_add_skirt_triangle(vertices, normals, uvs, v11, v01, Vector3(v01.x, -2.0, v01.z),
+					uv11, uv01, uv01, Vector3(0.0, 0.0, 1.0))
+				_add_skirt_triangle(vertices, normals, uvs, v11, Vector3(v01.x, -2.0, v01.z), Vector3(v11.x, -2.0, v11.z),
+					uv11, uv01, uv11, Vector3(0.0, 0.0, 1.0))
 			if x == 0: # West drop
-				_add_triangle(v01, v00, Vector3(v00.x, -2.0, v00.z), uv01, uv00, uv00)
-				_add_triangle(v01, Vector3(v00.x, -2.0, v00.z), Vector3(v01.x, -2.0, v01.z), uv01, uv00, uv01)
+				_add_skirt_triangle(vertices, normals, uvs, v01, v00, Vector3(v00.x, -2.0, v00.z),
+					uv01, uv00, uv00, Vector3(-1.0, 0.0, 0.0))
+				_add_skirt_triangle(vertices, normals, uvs, v01, Vector3(v00.x, -2.0, v00.z), Vector3(v01.x, -2.0, v01.z),
+					uv01, uv00, uv01, Vector3(-1.0, 0.0, 0.0))
 			if x == GRID_SIZE - 1: # East drop
-				_add_triangle(v10, v11, Vector3(v11.x, -2.0, v11.z), uv10, uv11, uv11)
-				_add_triangle(v10, Vector3(v11.x, -2.0, v11.z), Vector3(v10.x, -2.0, v10.z), uv10, uv11, uv10)
+				_add_skirt_triangle(vertices, normals, uvs, v10, v11, Vector3(v11.x, -2.0, v11.z),
+					uv10, uv11, uv11, Vector3(1.0, 0.0, 0.0))
+				_add_skirt_triangle(vertices, normals, uvs, v10, Vector3(v11.x, -2.0, v11.z), Vector3(v10.x, -2.0, v10.z),
+					uv10, uv11, uv10, Vector3(1.0, 0.0, 0.0))
 
-	surface_tool.generate_normals()
-	surface_tool.generate_tangents()
-	var mesh: ArrayMesh = surface_tool.commit()
+	var arrays: Array = []
+	arrays.resize(Mesh.ARRAY_MAX)
+	arrays[Mesh.ARRAY_VERTEX] = vertices
+	arrays[Mesh.ARRAY_NORMAL] = normals
+	arrays[Mesh.ARRAY_TEX_UV] = uvs
 
+	var mesh: ArrayMesh = ArrayMesh.new()
+	mesh.add_surface_from_arrays(Mesh.PRIMITIVE_TRIANGLES, arrays)
 	if water_material:
 		mesh.surface_set_material(0, water_material)
-
 	return mesh
 
-func _add_triangle(v1: Vector3, v2: Vector3, v3: Vector3, uv1: Vector2, uv2: Vector2, uv3: Vector2) -> void:
-	surface_tool.set_uv(uv1)
-	surface_tool.add_vertex(v1)
-	surface_tool.set_uv(uv2)
-	surface_tool.add_vertex(v2)
-	surface_tool.set_uv(uv3)
-	surface_tool.add_vertex(v3)
+## Flat, upward-facing normal for a patch of water surface. The water is unindexed, so
+## SurfaceTool's generated normals were per-face anyway; flipping to +Y keeps the surface lit
+## from above no matter which winding the triangle was added with.
+func _add_surface_triangle(vertices: PackedVector3Array, normals: PackedVector3Array,
+		uvs: PackedVector2Array, v1: Vector3, v2: Vector3, v3: Vector3,
+		uv1: Vector2, uv2: Vector2, uv3: Vector2) -> void:
+	var normal: Vector3 = (v2 - v1).cross(v3 - v1)
+	if normal.y < 0.0:
+		normal = -normal
+	normal = normal.normalized() if normal.length_squared() > 0.0 else Vector3.UP
+	vertices.append(v1)
+	vertices.append(v2)
+	vertices.append(v3)
+	normals.append(normal)
+	normals.append(normal)
+	normals.append(normal)
+	uvs.append(uv1)
+	uvs.append(uv2)
+	uvs.append(uv3)
+
+## The drop-skirt is a vertical wall, so its outward axis is known rather than derived.
+func _add_skirt_triangle(vertices: PackedVector3Array, normals: PackedVector3Array,
+		uvs: PackedVector2Array, v1: Vector3, v2: Vector3, v3: Vector3,
+		uv1: Vector2, uv2: Vector2, uv3: Vector2, normal: Vector3) -> void:
+	vertices.append(v1)
+	vertices.append(v2)
+	vertices.append(v3)
+	normals.append(normal)
+	normals.append(normal)
+	normals.append(normal)
+	uvs.append(uv1)
+	uvs.append(uv2)
+	uvs.append(uv3)

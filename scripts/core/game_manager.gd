@@ -48,6 +48,12 @@ var freeze_timer: float = 0.0
 var ability_cooldowns: Array[float] = [0.0, 0.0, 0.0]
 var water_mesh_revision: int = -1
 var sim_steps_last_frame: int = 0
+## Frame-relative timings, read by tools/bench.gd. They are cheap counters, not a profiler:
+## they exist so a measured p95 can be attributed to catch-up steps or to the water rebuild
+## instead of being guessed at.
+var sim_ms_last_frame: float = 0.0
+var water_ms_last_frame: float = 0.0
+var water_rebuilds_last_frame: int = 0
 var prop_cap_alert_timer: float = 0.0
 var props_refused: int = 0
 # The wave structure (five waves, finite piece budgets, rising rain, win/lose). Owns no
@@ -215,6 +221,7 @@ func _process(delta: float) -> void:
 	# Fluid simulation stepped at fixed tick rate, with a per-frame catch-up cap. Without
 	# it a single long frame (a stream hitch, a shader compile) asks for a dozen steps,
 	# which makes the next frame longer still and the sim never catches up.
+	var sim_start_usec: int = Time.get_ticks_usec()
 	sim_steps_last_frame = 0
 	if not is_frozen:
 		sim_accum += delta
@@ -226,6 +233,7 @@ func _process(delta: float) -> void:
 		# remainder so the sim runs slightly slow after a hitch instead of banking debt.
 		if sim_accum > TICK_RATE:
 			sim_accum = TICK_RATE
+	sim_ms_last_frame = float(Time.get_ticks_usec() - sim_start_usec) / 1000.0
 
 	# Rebuilds only when the simulation revision moved (see rebuild_water)
 	rebuild_water()
@@ -597,6 +605,11 @@ func rebuild_terrain() -> void:
 
 func rebuild_water(force: bool = false) -> void:
 	if not force and sim.water_revision == water_mesh_revision:
+		water_ms_last_frame = 0.0
+		water_rebuilds_last_frame = 0
 		return
 	water_mesh_revision = sim.water_revision
+	water_rebuilds_last_frame = 1
+	var start_usec: int = Time.get_ticks_usec()
 	water_mesh_instance.mesh = water_builder.build_mesh(sim)
+	water_ms_last_frame = float(Time.get_ticks_usec() - start_usec) / 1000.0

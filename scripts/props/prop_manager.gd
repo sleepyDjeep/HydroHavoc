@@ -46,8 +46,20 @@ func _ready() -> void:
 func setup(p_sim: FluidSim) -> void:
 	fluid_sim = p_sim
 
+## Read by tools/bench.gd alongside the sim and water timings: plate layout is the other
+## per-frame pass that touches every prop, so a tail can be checked against it too.
+var nameplate_ms_last_frame: float = 0.0
+## Rectangle intersection tests the last layout pass ran. Diagnostic only: it shows whether a
+## slow pass is the search rather than the projections.
+var plate_tests_last_frame: int = 0
+## Plate count the last full layout solved for. A change means a plate has no settled slot.
+var _last_plate_count: int = -1
+
 func _process(_delta: float) -> void:
+	plate_tests_last_frame = 0
+	var start_usec: int = Time.get_ticks_usec()
 	_stagger_nameplates()
+	nameplate_ms_last_frame = float(Time.get_ticks_usec() - start_usec) / 1000.0
 
 func _plate_rect(centre: Vector2, full: Vector2, scale: float, lift_px: float) -> Rect2:
 	var size: Vector2 = full * scale
@@ -71,31 +83,86 @@ func _screen_rect(cam: Camera3D, box: AABB) -> Rect2:
 ## Plate-on-prop only costs some contrast (the text is bright with a heavy outline), so it
 ## is a preference: in a genuinely dense pile the layout drops it rather than stacking a
 ## name a metre and a half above the prop it belongs to.
-func _fits(rect: Rect2, prop: FloatingProp, placed: Array, prop_rects: Dictionary,
-		avoid_props: bool) -> bool:
-	for taken in placed:
+## Both neighbour lists are sorted left to right, so a candidate only has to look at the
+## props and plates whose x range can reach it. Testing all 90 in a full pile made this pass
+## the largest per-frame spike in the bench (101k rectangle tests in one frame).
+func _fits(rect: Rect2, prop: FloatingProp, placed: Array, prop_entries: Array,
+		max_width: float, avoid_props: bool) -> bool:
+	# Placed rects were appended in centre-x order. Going backwards, the first one whose right
+	# edge is more than two plate-widths left of the candidate proves everything before it is
+	# out of reach too.
+	var j: int = placed.size() - 1
+	while j >= 0:
+		var taken: Rect2 = placed[j]
+		if taken.end.x < rect.position.x - 2.0 * max_width:
+			break
+		plate_tests_last_frame += 1
 		if rect.intersects(taken):
 			return false
+		j -= 1
 	if not avoid_props:
 		return true
-	for other in prop_rects:
-		if other == prop:
-			continue # the plate sits above its own prop by design
-		if rect.intersects(prop_rects[other]):
+
+	var i: int = _first_entry_at_or_after(prop_entries, rect.position.x - max_width)
+	while i < prop_entries.size():
+		var entry: Dictionary = prop_entries[i]
+		var other_rect: Rect2 = entry["rect"]
+		if other_rect.position.x > rect.end.x:
+			break
+		if entry["prop"] != prop:
+			# the plate sits above its own prop by design
+			plate_tests_last_frame += 1
+			if rect.intersects(other_rect):
+				return false
+		i += 1
+	return true
+
+## First entry whose rect starts at or after x. Used to skip the props far to the left of a
+## candidate plate without walking them.
+func _first_entry_at_or_after(entries: Array, x: float) -> int:
+	var lo: int = 0
+	var hi: int = entries.size()
+	while lo < hi:
+		var mid: int = (lo + hi) >> 1
+		var mid_rect: Rect2 = entries[mid]["rect"]
+		if mid_rect.position.x < x:
+			lo = mid + 1
+		else:
+			hi = mid
+	return lo
+
+## True when no two plates overlap. Layout only has to solve the stacking problem when this
+## stops holding: a settled pile drifts by a pixel without needing a new arrangement, and a
+## full solve of 90 plates was the bench's largest per-frame cost outside the sim tick.
+func _plates_clear(rects: Array, max_width: float) -> bool:
+	for i in range(rects.size()):
+		var rect: Rect2 = rects[i]
+		var j: int = i - 1
+		while j >= 0:
+			var other: Rect2 = rects[j]
+			if other.end.x < rect.position.x - 2.0 * max_width:
+				break
+			plate_tests_last_frame += 1
+			if rect.intersects(other):
+				return false
+			j -= 1
+	return true
+
+## Every plate at full size above its own prop, with the same plate-on-plate and
+## plate-on-prop clearance the solver asks for. Used to grow plates back once a pile has
+## drifted apart, without running the full solve.
+func _natural_layout_fits(items: Array, prop_entries: Array, max_width: float) -> bool:
+	var placed: Array[Rect2] = []
+	for item in items:
+		var rect: Rect2 = _plate_rect(item["centre"], item["size"], 1.0, 0.0)
+		if not _fits(rect, item["prop"], placed, prop_entries, max_width, true):
 			return false
+		placed.append(rect)
 	return true
 
 func _stagger_nameplates() -> void:
 	if active_props.is_empty():
 		return
-
-	var previous: Dictionary = {}
-	for prop in active_props:
-		if not is_instance_valid(prop):
-			continue
-		previous[prop] = [prop.nameplate_scale, prop.nameplate_lift]
-		prop.nameplate_lift = 0.0
-		prop.nameplate_scale = 1.0
 	if active_props.size() < 2:
 		return
 
@@ -105,6 +172,7 @@ func _stagger_nameplates() -> void:
 
 	var prop_rects: Dictionary = {}
 	var items: Array = []
+	var max_plate_width: float = 0.0
 	for prop in active_props:
 		if not is_instance_valid(prop) or prop.has_plunged or not prop.nameplate_label:
 			continue
@@ -124,13 +192,41 @@ func _stagger_nameplates() -> void:
 			cam.unproject_position(anchor + cam.global_transform.basis.y)), 0.001)
 		var px_per_world_m: float = maxf(centre.distance_to(
 			cam.unproject_position(anchor + Vector3.UP)), 0.001)
+		var item_size: Vector2 = Vector2(width_px, maxf(plate.y, 0.1) * px_per_plate_m)
+		max_plate_width = maxf(max_plate_width, item_size.x)
 		items.append({
 			"prop": prop,
 			"centre": centre,
-			"size": Vector2(width_px, maxf(plate.y, 0.1) * px_per_plate_m),
+			"size": item_size,
 			"px_per_m": px_per_world_m,
 		})
 	items.sort_custom(func(a: Dictionary, b: Dictionary) -> bool: return a["centre"].x < b["centre"].x)
+
+	var prop_entries: Array = []
+	for item in items:
+		var entry_prop: FloatingProp = item["prop"]
+		prop_entries.append({"prop": entry_prop, "rect": prop_rects[entry_prop]})
+	prop_entries.sort_custom(func(a: Dictionary, b: Dictionary) -> bool:
+		var rect_a: Rect2 = a["rect"]
+		var rect_b: Rect2 = b["rect"]
+		return rect_a.position.x < rect_b.position.x)
+
+	var current_rects: Array = []
+	for item in items:
+		var item_prop: FloatingProp = item["prop"]
+		current_rects.append(_plate_rect(item["centre"], item["size"],
+			item_prop.nameplate_scale, item_prop.nameplate_lift * item["px_per_m"]))
+	if current_rects.size() == _last_plate_count and _plates_clear(current_rects, max_plate_width):
+		# Nothing overlaps, so there is no stacking problem to solve. If every plate can also
+		# sit at full size in its natural spot, put it back there: a plate that was shrunk for
+		# a pile should not stay small once the pile has drifted apart.
+		if _natural_layout_fits(items, prop_entries, max_plate_width):
+			for item in items:
+				var natural_prop: FloatingProp = item["prop"]
+				natural_prop.nameplate_scale = 1.0
+				natural_prop.nameplate_lift = 0.0
+		return
+	_last_plate_count = current_rects.size()
 
 	var placed: Array[Rect2] = []
 	for item in items:
@@ -139,9 +235,8 @@ func _stagger_nameplates() -> void:
 		var full: Vector2 = item["size"]
 		var px_per_m: float = item["px_per_m"]
 
-		# Last frame's placement is tried first, so a settled cluster stays settled.
-		var prev: Array = previous.get(prop, [1.0, 0.0])
-		var choices: Array = [[float(prev[0]), float(prev[1])]]
+		# The current placement is tried first, so a settled cluster stays settled.
+		var choices: Array = [[prop.nameplate_scale, prop.nameplate_lift * px_per_m]]
 		for level in range(PLATE_STACK_LIMIT + 1):
 			for scale in PLATE_SCALES:
 				choices.append([scale, level * (full.y * scale + PLATE_GAP_PX)])
@@ -154,7 +249,7 @@ func _stagger_nameplates() -> void:
 		for avoid_props in [true, false]:
 			for choice in choices:
 				var rect: Rect2 = _plate_rect(centre, full, choice[0], choice[1])
-				if _fits(rect, prop, placed, prop_rects, avoid_props):
+				if _fits(rect, prop, placed, prop_entries, max_plate_width, avoid_props):
 					chosen = rect
 					chosen_scale = choice[0]
 					placed_ok = true
