@@ -27,6 +27,9 @@ var wetness_texture: ImageTexture
 ## The bytes last handed to wetness_texture. Headless (dummy renderer) cannot read a texture
 ## back, so tests/art_pass.gd checks this record instead.
 var wetness_bytes: PackedByteArray = PackedByteArray()
+## Mean surface height of the wet cells, in world units. The reflection camera is mirrored
+## through this plane; the wave displacement is centimetres and does not move it visibly.
+var water_level: float = 0.0
 
 func _init(material: ShaderMaterial = null) -> void:
 	water_material = material
@@ -82,12 +85,17 @@ func build_mesh(sim: FluidSim) -> ArrayMesh:
 	is_wet.resize(sim.CELL_COUNT)
 	var has_any_water: bool = false
 
+	var level_sum: float = 0.0
+	var level_count: int = 0
 	for i in range(sim.CELL_COUNT):
 		var wet: bool = sim.water[i] > MIN_WATER
 		is_wet[i] = 1 if wet else 0
 		if wet:
 			has_any_water = true
+			level_sum += sim.terrain[i] + sim.water[i]
+			level_count += 1
 
+	water_level = level_sum / float(level_count) if level_count > 0 else 0.0
 	if not has_any_water:
 		return ArrayMesh.new()
 

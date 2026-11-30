@@ -24,6 +24,12 @@ uniform float refraction_strength : hint_range(0.0, 0.2) = 0.030;
 // depth-coloured surface; the desktop build leaves both on.
 uniform float screen_mix : hint_range(0.0, 1.0) = 0.30;
 uniform float foam_strength : hint_range(0.0, 1.0) = 1.0;
+// The mirrored scene rendered by WaterReflection (a camera reflected through the water plane,
+// half resolution). planar_strength is how much of the sky tint is replaced by that image; the
+// mix itself is a base reflectivity plus a Fresnel term, so props stay visible in the pool at
+// the default top-down camera instead of only at grazing angles.
+uniform sampler2D reflection_texture : hint_default_black, filter_linear;
+uniform float planar_strength : hint_range(0.0, 1.0) = 0.85;
 
 // The only way to know where the water meets the bank: the scene's own depth buffer. The old
 // foam was a band around the surface's UV rectangle, so it drew a rectangle along the edge of
@@ -74,7 +80,13 @@ void fragment() {
 	vec3 surface = mix(base, behind, screen_mix);
 	float facing = clamp(dot(normalize(NORMAL), normalize(VIEW)), 0.0, 1.0);
 	float fresnel = pow(1.0 - facing, 5.0);
-	surface = mix(surface, sky_color.rgb, fresnel * reflection_strength);
+	// The reflection camera is a proper (not winding-flipped) camera, so its image is mirrored
+	// on x relative to the water fragment; flip the sample back. Sampling at SCREEN_UV lines
+	// the mirrored geometry up with the prop standing above it.
+	vec3 mirrored = texture(reflection_texture, vec2(1.0 - SCREEN_UV.x, SCREEN_UV.y)).rgb;
+	vec3 reflection = mix(sky_color.rgb, mirrored, planar_strength);
+	float reflectivity = clamp(0.35 + 0.65 * fresnel, 0.0, 1.0) * reflection_strength;
+	surface = mix(surface, reflection, reflectivity);
 
 	ALBEDO = mix(surface, foam_color.rgb, foam * 0.7 * foam_strength);
 	ALPHA = max(mix(water_color.a, deep_color.a, depth_mix), foam * 0.75 * foam_strength);

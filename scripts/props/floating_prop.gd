@@ -232,6 +232,9 @@ func trigger_steam_boil() -> void:
 
 func _build_nameplate() -> void:
 	nameplate_label = Label3D.new()
+	# Layer 3, which the water reflection camera excludes: a mirrored billboard would show
+	# the plate's text backwards under the surface and clutter the pool.
+	nameplate_label.layers = 4
 	# Top level so the plate tracks the prop in world space: as a child it inherited the
 	# prop's wave rocking, which slid the text sideways off the thing it labels.
 	nameplate_label.top_level = true

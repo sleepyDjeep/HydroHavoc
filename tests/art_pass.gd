@@ -85,6 +85,25 @@ func _run() -> void:
 	_ok("refraction_strength" in water_uniforms, "water shader has a refraction strength")
 	_ok("screen_mix" in water_uniforms and "foam_strength" in water_uniforms,
 		"water shader can turn off the web-incompatible screen copy and foam")
+	_ok("reflection_texture" in water_uniforms and "planar_strength" in water_uniforms,
+		"water shader takes the planar reflection and its strength")
+
+	# The planar reflection is a second camera, not a shader-only look: it has to exist, render
+	# to a viewport, and skip both the water (or it would recurse) and the nameplates (or their
+	# mirrored text would show backwards in the pool).
+	var mirror: WaterReflection = main.water_reflection
+	_ok(mirror != null and mirror.viewport != null and mirror.mirror_camera != null
+			and mirror.texture != null, "the water reflection renders through a mirror camera",
+		"%s viewport" % mirror.viewport.size if mirror != null else "missing")
+	_ok(mirror != null and main.water_mesh_instance.layers == WaterReflection.WATER_LAYER
+			and (mirror.mirror_camera.cull_mask & WaterReflection.WATER_LAYER) == 0,
+		"the mirror camera skips the water mesh")
+	_ok(mirror != null and (mirror.mirror_camera.cull_mask & WaterReflection.NAMEPLATE_LAYER) == 0,
+		"the mirror camera skips the nameplates")
+	_ok(main.water_builder.water_level > 0.0,
+		"the reflection plane sits on the starter pool", "%.2f m" % main.water_builder.water_level)
+	_ok(water.get_shader_parameter("reflection_texture") != null,
+		"the water material receives the reflection texture")
 
 	var surface: Variant = terrain.get_shader_parameter("wetness_texture")
 	var texture_ok: bool = surface is ImageTexture and surface.get_width() == FluidSim.GRID_SIZE \

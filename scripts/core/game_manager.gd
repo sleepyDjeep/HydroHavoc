@@ -32,6 +32,8 @@ var piece_manager: PieceManager
 # Materials
 var terrain_material: ShaderMaterial
 var water_material: ShaderMaterial
+## Mirrored-camera reflection pass sampled by the water shader.
+var water_reflection: WaterReflection
 
 # Cursor & Placement
 var cursor_grid_pos: Vector2i = Vector2i(16, 16)
@@ -108,13 +110,20 @@ func _init_simulation() -> void:
 	terrain_material.set_shader_parameter("wetness_texture", water_builder.wetness_texture)
 	# Set explicitly rather than relying on shader defaults, so a harness can assert them and
 	# the two looks are tuned in one place.
-	water_material.set_shader_parameter("reflection_strength", 0.30)
+	water_material.set_shader_parameter("reflection_strength", 0.45)
 	water_material.set_shader_parameter("refraction_strength", 0.030)
 	# Compatibility (the web renderer) has no dependable depth read for the foam and its screen
 	# copy is white, so both are switched off there rather than painting the pool milk-white.
 	var web: bool = OS.has_feature("web")
 	water_material.set_shader_parameter("screen_mix", 0.0 if web else 0.30)
 	water_material.set_shader_parameter("foam_strength", 0.0 if web else 1.0)
+	# A real mirrored render, not a screen-space trick, so the props are actually mirrored
+	# under the surface. Built after the camera and water mesh exist (_ready has run onready).
+	water_reflection = WaterReflection.new()
+	water_reflection.name = "WaterReflection"
+	add_child(water_reflection)
+	water_reflection.setup(camera_3d, water_mesh_instance)
+	water_material.set_shader_parameter("reflection_texture", water_reflection.texture)
 	prop_manager.setup(sim)
 
 ## Every run gets one of the hand-built arenas, in rotation (see scripts/core/arena_maps.gd).
@@ -246,6 +255,7 @@ func _process(delta: float) -> void:
 
 	# Rebuilds only when the simulation revision moved (see rebuild_water)
 	rebuild_water()
+	water_reflection.update(water_builder.water_level)
 
 	# Update HUD telemetry
 	hud.update_water_stats(sim.active_water_volume, WATER_CAPACITY)
