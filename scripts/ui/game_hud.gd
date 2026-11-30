@@ -6,6 +6,7 @@ extends CanvasLayer
 signal ability_triggered(ability_id: int)
 signal simulate_event_clicked(event_type: String)
 signal toggle_aspect_ratio_requested()
+signal pause_changed(paused: bool)
 
 @onready var score_label: Label = $RootControl/TopBar/ScoreBox/ScoreVal
 @onready var multiplier_label: Label = $RootControl/TopBar/ScoreBox/MultiplierVal
@@ -27,6 +28,7 @@ signal toggle_aspect_ratio_requested()
 @onready var run_over_layer: Control = $RootControl/RunOverLayer
 @onready var run_over_title: Label = $RootControl/RunOverLayer/Panel/VBox/RunOverTitle
 @onready var run_over_score: Label = $RootControl/RunOverLayer/Panel/VBox/RunOverScore
+@onready var pause_layer: Control = $RootControl/PauseLayer
 
 const ABILITY_LABELS: Array[String] = ["[1] Flash Freeze", "[2] Solar Ray", "[3] Seismic Anchor"]
 
@@ -34,8 +36,11 @@ var is_vertical_mode: bool = false
 var toast_timer: float = 0.0
 
 func _ready() -> void:
+	# Paused, the HUD still has to hear Escape: it is the only node that can resume the tree.
+	process_mode = Node.PROCESS_MODE_ALWAYS
 	toast_panel.visible = false
 	run_over_layer.visible = false
+	pause_layer.visible = false
 	_setup_theme_styling()
 
 func _process(delta: float) -> void:
@@ -93,6 +98,28 @@ func show_run_over(won: bool, score: int, wave: int, wave_count: int) -> void:
 
 func hide_run_over() -> void:
 	run_over_layer.visible = false
+
+func _unhandled_input(event: InputEvent) -> void:
+	if event.is_action_pressed("pause_game"):
+		toggle_pause()
+	elif event.is_action_pressed("open_menu") and get_tree().paused:
+		leave_to_menu()
+
+## Pausing is a tree pause, so the wave clock, the rain and the sim all stop together. A
+## finished run has no clock to pause, so Escape leaves its overlay alone.
+func toggle_pause() -> void:
+	if run_over_layer.visible:
+		return
+	var pausing: bool = not get_tree().paused
+	get_tree().paused = pausing
+	pause_layer.visible = pausing
+	Sfx.play("click")
+	pause_changed.emit(pausing)
+
+func leave_to_menu() -> void:
+	get_tree().paused = false
+	Sfx.play("click")
+	get_tree().change_scene_to_file("res://scenes/menu.tscn")
 
 func update_ability_cooldowns(cooldowns: Array[float]) -> void:
 	var buttons: Array[Button] = [btn_ability_1, btn_ability_2, btn_ability_3]

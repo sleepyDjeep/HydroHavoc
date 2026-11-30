@@ -58,6 +58,7 @@ var run: RunDirector
 var waves_active: bool = true
 
 func _ready() -> void:
+	GameSettings.apply()
 	_init_simulation()
 	_init_cursor_pool()
 	_init_event_listeners()
@@ -145,14 +146,19 @@ func _on_run_wave_started(wave: int, pieces: int, rain_per_second: float, _secon
 	hud.show_alert("WAVE %d / %d" % [wave, RunDirector.WAVE_COUNT],
 		"%d pieces - rain %.1f L/s - keep the drain down" % [pieces, rain_per_second],
 		Color(0.3, 0.85, 1.0))
+	Sfx.play("click")
 
 func _on_run_wave_cleared(wave: int, bonus: int) -> void:
 	score += bonus
 	hud.update_score(score, multiplier)
 	hud.show_alert("WAVE %d CLEARED" % wave, "+%d wave bonus" % bonus, Color(0.3, 0.9, 0.4))
+	Sfx.play("clear")
 
 func _on_run_finished(won: bool) -> void:
 	hud.show_run_over(won, score, run.wave, RunDirector.WAVE_COUNT)
+	Sfx.play("win" if won else "over")
+	# Bests are written the moment a run ends: a crash at exit must not cost the score.
+	GameSettings.record_run(score, run.wave, won)
 
 func _init_cursor_pool() -> void:
 	# Pool up to 16 cursor cubes for polyomino previews
@@ -386,6 +392,7 @@ func _award_evap_score(evap_vol: float) -> void:
 	score += points
 	hud.update_score(score, multiplier)
 	hud.show_alert("STEAM EVAPORATION!", "+" + str(points) + " Points! (x" + str(snappedf(multiplier, 0.1)) + ")", Color(1.0, 0.4, 0.1))
+	Sfx.play("boil")
 
 func _handle_combo_decay(delta: float) -> void:
 	if combo_timer > 0.0:
@@ -408,6 +415,7 @@ func _handle_ability_cooldowns(delta: float) -> void:
 
 func _trigger_earthquake() -> void:
 	hud.show_alert("EARTHQUAKE DISASTER!", "Drain exceeded! Arena collapsing!", Color(1.0, 0.1, 0.1))
+	Sfx.play("quake")
 	add_shake(0.85)
 
 	# Shatter 3 random wall cells

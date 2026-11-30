@@ -98,6 +98,15 @@ fi
 
 echo "OK: run loop holds."
 
+echo "== shell =="
+# Settings and bests on disk, the menu's buttons, the pause toggle and the audio cues.
+if ! "$GODOT" --headless --path "$ROOT" --script "res://tests/shell_test.gd"; then
+	echo "FAIL: the shell around the game broke." >&2
+	exit 1
+fi
+
+echo "OK: shell holds."
+
 echo "== donor name policy =="
 if ! "$GODOT" --headless --path "$ROOT" --script "res://tests/name_policy_test.gd"; then
 	echo "FAIL: donor name policy broke." >&2

@@ -1,9 +1,10 @@
-[gd_scene load_steps=7 format=3 uid="uid://mainscene01"]
+[gd_scene load_steps=8 format=3 uid="uid://mainscene01"]
 
 [ext_resource type="Script" path="res://scripts/core/game_manager.gd" id="1_gm"]
 [ext_resource type="Script" path="res://scripts/core/stream_event_manager.gd" id="2_stream"]
 [ext_resource type="PackedScene" uid="uid://hudscene01" path="res://scenes/ui/hud.tscn" id="3_hud"]
 [ext_resource type="Script" path="res://scripts/props/prop_manager.gd" id="4_props"]
+[ext_resource type="Script" path="res://scripts/core/audio_pool.gd" id="5_audio"]
 
 [sub_resource type="Environment" id="Environment_main"]
 background_mode = 1
@@ -44,6 +45,9 @@ fov = 52.0
 
 [node name="PropManager" type="Node3D" parent="Arena"]
 script = ExtResource("4_props")
+
+[node name="AudioPool" type="Node" parent="."]
+script = ExtResource("5_audio")
 
 [node name="StreamEventManager" type="Node" parent="."]
 script = ExtResource("2_stream")

@@ -223,6 +223,7 @@ func check_evaporate_props_in_radius(center_x: int, center_y: int, radius: int) 
 		if center_world.distance_squared_to(p_pos2) <= r2:
 			var pts: int = p.gift_value * 25
 			total_bonus += pts
+			Sfx.play("boil")
 			emit_signal("prop_vaporized_in_steam", _get_prop_display_name(p.prop_class), p.donor_name, pts)
 			_spawn_steam_confetti_vfx(p.position)
 			active_props.remove_at(i)
@@ -231,6 +232,7 @@ func check_evaporate_props_in_radius(center_x: int, center_y: int, radius: int) 
 	return total_bonus
 
 func _on_prop_plunged(prop: FloatingProp) -> void:
+	Sfx.play("plunge")
 	emit_signal("prop_plunged", _get_prop_display_name(prop.prop_class), prop.donor_name)
 	active_props.erase(prop)
 
@@ -251,6 +253,7 @@ func _get_prop_display_name(p_class: FloatingProp.PropClass) -> String:
 			return "Prop"
 
 func _spawn_splash_vfx(pos: Vector3) -> void:
+	Sfx.play("splash")
 	# Clean procedural expanding splash ring
 	var ring: MeshInstance3D = MeshInstance3D.new()
 	var torus: TorusMesh = TorusMesh.new()
