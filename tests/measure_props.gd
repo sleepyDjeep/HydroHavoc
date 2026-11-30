@@ -352,6 +352,7 @@ func _run() -> void:
 	var cam: Camera3D = main.get_node("CameraPivot/Camera3D")
 	var pm: PropManager = main.get_node("Arena/PropManager")
 	var water: MeshInstance3D = main.get_node("Arena/WaterMeshInstance")
+	var terrain: MeshInstance3D = main.get_node("Arena/TerrainMeshInstance")
 	# Own the layout clock as well: left automatic, the manager re-lays the plates out on
 	# every awaited frame while the labels stay where the harness last put them, so the
 	# measurement would mix a fresh layout with stale label positions.
@@ -467,8 +468,16 @@ func _run() -> void:
 		print("    pixel numbers are reported as SOFT-PASS/SOFT-DIFF and do not fail this run;")
 		print("    re-record on this machine only if its silhouettes are the ones you ship.")
 	# Off for the whole keyed section: the surface would clip each prop at a waterline that is
-	# not reproducible run to run (see the header). Restored before the clean captures below.
+	# not reproducible run to run (see the header). The terrain goes with it: the wet band and
+	# the grid lines sit directly behind the props, and key-coloured edge pixels blend with
+	# whatever is behind them, so a terrain shading change moved the measured silhouette. With
+	# both hidden the background is the flat sky and the number is the prop's own coverage.
+	# Restored before the clean captures below.
 	water.visible = false
+	terrain.visible = false
+	# The HUD's labels share the key's magenta, and the key is a full-frame scan, so the HUD
+	# has to be out of the frame as well or its text lands in the silhouette's bounding box.
+	main.hud.visible = false
 	for i in range(props.size()):
 		var prop: FloatingProp = props[i]
 		var spec: Array = specs[i]
@@ -512,6 +521,8 @@ func _run() -> void:
 		_ok(measured_line_px >= 11, spec[1] + " plate legible", "%d px line" % measured_line_px)
 
 	water.visible = true
+	terrain.visible = true
+	main.hud.visible = true
 	for f in range(3):
 		await process_frame
 	var clean: Image = root.get_viewport().get_texture().get_image()

@@ -4,6 +4,7 @@ render_mode blend_mix, depth_draw_always, cull_back, diffuse_burley, specular_sc
 uniform vec4 water_color : source_color = vec4(0.10, 0.62, 0.86, 0.82);
 uniform vec4 foam_color : source_color = vec4(0.88, 0.98, 1.0, 0.95);
 uniform vec4 deep_color : source_color = vec4(0.05, 0.34, 0.62, 0.9);
+uniform vec4 sky_color : source_color = vec4(0.42, 0.58, 0.80, 1.0);
 uniform float metallic : hint_range(0.0, 1.0) = 0.1;
 uniform float roughness : hint_range(0.0, 1.0) = 0.15;
 uniform float wave_speed : hint_range(0.0, 5.0) = 1.2;
@@ -14,11 +15,23 @@ uniform float wave_amplitude : hint_range(0.0, 0.5) = 0.04;
 uniform float foam_depth : hint_range(0.0, 1.0) = 0.16;
 // How far the deep colour takes over, in metres of water column.
 uniform float deep_depth : hint_range(0.2, 4.0) = 0.9;
+// Fresnel sky tint at grazing angles, and how hard the refracted image bends at the surface.
+uniform float reflection_strength : hint_range(0.0, 1.0) = 0.30;
+uniform float refraction_strength : hint_range(0.0, 0.2) = 0.030;
+// The screen copy and the depth buffer are not dependable on the Compatibility renderer the
+// web build uses: the depth read comes back as a flat value, which turns the whole pool into
+// foam. The web build therefore sets screen_mix and foam_strength to zero and keeps the
+// depth-coloured surface; the desktop build leaves both on.
+uniform float screen_mix : hint_range(0.0, 1.0) = 0.30;
+uniform float foam_strength : hint_range(0.0, 1.0) = 1.0;
 
 // The only way to know where the water meets the bank: the scene's own depth buffer. The old
 // foam was a band around the surface's UV rectangle, so it drew a rectangle along the edge of
 // the water mesh instead of a shoreline, which is what read badly at the default camera.
 uniform sampler2D depth_texture : hint_depth_texture, filter_nearest;
+// What is behind the surface, sampled with a normal-driven offset so the bank bends under the
+// water instead of ending at a clean line. This is a refraction look, not a light simulation.
+uniform sampler2D screen_texture : hint_screen_texture, filter_linear;
 
 void vertex() {
 	// Gentle wave displacement
@@ -53,8 +66,18 @@ void fragment() {
 	vec3 shallow = mix(water_color.rgb, foam_color.rgb, 0.12);
 	vec3 base = mix(shallow, deep_color.rgb, depth_mix);
 
-	ALBEDO = mix(base, foam_color.rgb, foam * 0.85);
-	ALPHA = max(mix(water_color.a, deep_color.a, depth_mix), foam * 0.75);
+	// Refraction: bend the opaque scene under the surface by the ripple normal, strongest in
+	// the shallow bank where the distortion has something to show. Then a Fresnel sky tint,
+	// so the pool brightens towards the horizon instead of staying a flat cyan.
+	vec2 refract_uv = SCREEN_UV + NORMAL.xz * refraction_strength * clamp(thickness, 0.0, 0.8);
+	vec3 behind = texture(screen_texture, refract_uv).rgb;
+	vec3 surface = mix(base, behind, screen_mix);
+	float facing = clamp(dot(normalize(NORMAL), normalize(VIEW)), 0.0, 1.0);
+	float fresnel = pow(1.0 - facing, 5.0);
+	surface = mix(surface, sky_color.rgb, fresnel * reflection_strength);
+
+	ALBEDO = mix(surface, foam_color.rgb, foam * 0.7 * foam_strength);
+	ALPHA = max(mix(water_color.a, deep_color.a, depth_mix), foam * 0.75 * foam_strength);
 	METALLIC = metallic;
 	ROUGHNESS = roughness;
 	SPECULAR = 0.6;

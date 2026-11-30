@@ -9,27 +9,27 @@
 	"nameplate_line_px": 26,
 	"props": {
 		"Gift Crate": {
-			"area": 1946,
-			"h": 57,
-			"w": 41,
+			"area": 2090,
+			"h": 58,
+			"w": 42,
 			"y": 2.2223
 		},
 		"Heavy Anchor": {
-			"area": 2592,
-			"h": 85,
-			"w": 74,
+			"area": 3102,
+			"h": 88,
+			"w": 75,
 			"y": 1.25
 		},
 		"Rubber Duck": {
-			"area": 2493,
-			"h": 55,
-			"w": 59,
+			"area": 2611,
+			"h": 56,
+			"w": 60,
 			"y": 2.326
 		},
 		"Streamer Mascot": {
-			"area": 1740,
-			"h": 95,
-			"w": 74,
+			"area": 2153,
+			"h": 97,
+			"w": 78,
 			"y": 2.2068
 		}
 	},

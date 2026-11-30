@@ -15,13 +15,67 @@ extends RefCounted
 const GRID_SIZE: int = FluidSim.GRID_SIZE
 const HALF_GRID: float = GRID_SIZE * 0.5
 const MIN_WATER: float = 0.02
+## How far above the waterline the bank still reads as wet, in metres. A basin wall is one
+## cell thick, so the wetness map spreads each wet cell's surface height to its neighbours;
+## without that, the wall above the waterline is a dry texel and the band never appears.
+const WET_BAND: float = 1.2
 
 var water_material: ShaderMaterial
+## 32x32 R8 wetness map, handed to the terrain shader so it can draw a wet band against the
+## real waterline (see assets/shaders/terrain.gdshader).
+var wetness_texture: ImageTexture
+## The bytes last handed to wetness_texture. Headless (dummy renderer) cannot read a texture
+## back, so tests/art_pass.gd checks this record instead.
+var wetness_bytes: PackedByteArray = PackedByteArray()
 
 func _init(material: ShaderMaterial = null) -> void:
 	water_material = material
+	var zero: Image = Image.create(GRID_SIZE, GRID_SIZE, false, Image.FORMAT_R8)
+	zero.fill(Color(0, 0, 0))
+	wetness_texture = ImageTexture.create_from_image(zero)
+
+## Publishes how wet each cell is, 0..1. A cell holding water is fully wet. A dry cell takes
+## the highest surface among its neighbours within two cells, so the basin wall - which stands
+## one cell beyond the pool's own ring - still gets a band above the waterline. The band is
+## deliberately one-sided: ground below the surface is only wet if it holds water, otherwise a
+## low plain outside the wall would read as flooded.
+func _publish_wetness(sim: FluidSim) -> void:
+	# The spread is a separable max (horizontal then vertical), five taps per pass: 10k reads
+	# instead of scanning 25 neighbours per cell on every 30 Hz rebuild.
+	var wide: PackedFloat32Array = PackedFloat32Array()
+	wide.resize(sim.CELL_COUNT)
+	for y in range(GRID_SIZE):
+		var row: int = y * GRID_SIZE
+		for x in range(GRID_SIZE):
+			var best: float = 0.0
+			for sx in range(maxi(0, x - 2), mini(GRID_SIZE, x + 3)):
+				var neighbour: int = row + sx
+				if sim.water[neighbour] > MIN_WATER:
+					best = maxf(best, sim.terrain[neighbour] + sim.water[neighbour])
+			wide[row + x] = best
+
+	var data: PackedByteArray = PackedByteArray()
+	data.resize(sim.CELL_COUNT)
+	for y in range(GRID_SIZE):
+		for x in range(GRID_SIZE):
+			var index: int = y * GRID_SIZE + x
+			var wet: float = 1.0 if sim.water[index] > MIN_WATER else 0.0
+			if wet == 0.0:
+				var water_surface: float = 0.0
+				for sy in range(maxi(0, y - 2), mini(GRID_SIZE, y + 3)):
+					water_surface = maxf(water_surface, wide[sy * GRID_SIZE + x])
+				if water_surface > 0.0:
+					var above: float = sim.terrain[index] - water_surface
+					if above >= 0.0 and above <= WET_BAND:
+						wet = 1.0 - smoothstep(0.0, WET_BAND, above)
+			data[index] = int(clampf(wet, 0.0, 1.0) * 255.0)
+	wetness_bytes = data
+	var image: Image = Image.create_from_data(GRID_SIZE, GRID_SIZE, false, Image.FORMAT_R8, data)
+	wetness_texture.update(image)
 
 func build_mesh(sim: FluidSim) -> ArrayMesh:
+	# Published even when the arena is dry: the terrain then has no water to be wet against.
+	_publish_wetness(sim)
 	var vert_axis: int = GRID_SIZE + 1
 
 	var is_wet: PackedByteArray = PackedByteArray()

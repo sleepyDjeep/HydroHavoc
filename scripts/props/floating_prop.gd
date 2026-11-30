@@ -55,6 +55,12 @@ const SUBMERGE_FRACTION: Dictionary = {
 
 const MASCOT_MERGE = preload("res://scripts/props/mascot_mesh_merge.gd")
 
+## Authored surface textures, shipped as PNGs under assets/textures. The duck and anchor used
+## to be flat-coloured primitives and the crate built its planks in code at load.
+const DUCK_TEXTURE: Texture2D = preload("res://assets/textures/duck_rubber.png")
+const IRON_TEXTURE: Texture2D = preload("res://assets/textures/anchor_iron.png")
+const WOOD_TEXTURE: Texture2D = preload("res://assets/textures/crate_wood.png")
+
 @export var prop_class: PropClass = PropClass.RUBBER_DUCK
 @export var donor_name: String = "Viewer"
 @export var gift_tier: String = "Rose"
@@ -384,8 +390,10 @@ func _create_duck_mesh() -> void:
 	body.mesh = s
 	body.scale = Vector3(1.0, 0.8, 1.2)
 	var mat_yellow: StandardMaterial3D = StandardMaterial3D.new()
-	mat_yellow.albedo_color = Color(1.0, 0.82, 0.1)
-	mat_yellow.roughness = 0.3
+	mat_yellow.albedo_texture = DUCK_TEXTURE
+	mat_yellow.uv1_scale = Vector3(1.5, 1.5, 1.5)
+	mat_yellow.albedo_color = Color(1.0, 1.0, 1.0)
+	mat_yellow.roughness = 0.32
 	body.material_override = mat_yellow
 	visual_mesh.add_child(body)
 
@@ -454,9 +462,13 @@ func _create_anchor_mesh() -> void:
 	add_child(visual_mesh)
 
 	var mat_iron: StandardMaterial3D = StandardMaterial3D.new()
-	mat_iron.albedo_color = Color(0.2, 0.22, 0.26)
-	mat_iron.metallic = 0.85
-	mat_iron.roughness = 0.35
+	mat_iron.albedo_texture = IRON_TEXTURE
+	mat_iron.uv1_scale = Vector3(2.0, 2.0, 2.0)
+	mat_iron.albedo_color = Color(1.0, 1.0, 1.0)
+	# The scene has no reflection probe, so a fully metallic material renders near-black and
+	# swallows the texture. 0.35 keeps a metal sheen while the iron albedo stays readable.
+	mat_iron.metallic = 0.35
+	mat_iron.roughness = 0.45
 
 	# Central Shank
 	var shank: MeshInstance3D = MeshInstance3D.new()
@@ -500,35 +512,16 @@ func _create_anchor_mesh() -> void:
 	fluke.material_override = mat_iron
 	visual_mesh.add_child(fluke)
 
-## Wooden planks with a seam every fourth row and a little grain, 64x64: the crate is about
-## 40 px on screen at 720p, so anything finer is invisible and anything bigger is waste.
+## The crate's plank surface ships as a texture (`assets/textures/crate_wood.png`); the old
+## version generated a 64x64 image in code at load. Shared by every crate instance.
 static var _crate_material: StandardMaterial3D
 
 func crate_material() -> StandardMaterial3D:
 	if _crate_material:
 		return _crate_material
-	var side: int = 64
-	var plank: int = 16
-	var img: Image = Image.create(side, side, false, Image.FORMAT_RGB8)
-	var rng: RandomNumberGenerator = RandomNumberGenerator.new()
-	rng.seed = 20261130 # fixed, so the grain does not change between runs
-	var rows: Array[Color] = []
-	for row in side / plank:
-		var shade: float = 0.82 + float(row % 2) * 0.1 + rng.randf_range(-0.06, 0.06)
-		rows.append(Color(0.62, 0.42, 0.24) * shade)
-	for y in side:
-		var base: Color = rows[y / plank]
-		for x in side:
-			var colour: Color = base
-			if y % plank == 0 or y % plank == plank - 1:
-				colour = base.darkened(0.45) # seam between planks
-			else:
-				var grain: float = sin(float(x) * 0.55 + float(y) * 1.9 + rng.randf() * 0.35) * 0.05
-				colour = base.lightened(grain) if grain > 0.0 else base.darkened(-grain)
-			img.set_pixel(x, y, colour)
 	var mat: StandardMaterial3D = StandardMaterial3D.new()
-	mat.albedo_texture = ImageTexture.create_from_image(img)
-	mat.roughness = 0.8
+	mat.albedo_texture = WOOD_TEXTURE
+	mat.roughness = 0.82
 	_crate_material = mat
 	return _crate_material
 

@@ -103,6 +103,18 @@ func _init_simulation() -> void:
 
 	terrain_builder = TerrainMeshBuilder.new(terrain_material)
 	water_builder = WaterMeshBuilder.new(water_material)
+	# The terrain draws its wet shoreline from the water builder's wetness map, refreshed on
+	# every rebuild from the same simulation revision.
+	terrain_material.set_shader_parameter("wetness_texture", water_builder.wetness_texture)
+	# Set explicitly rather than relying on shader defaults, so a harness can assert them and
+	# the two looks are tuned in one place.
+	water_material.set_shader_parameter("reflection_strength", 0.30)
+	water_material.set_shader_parameter("refraction_strength", 0.030)
+	# Compatibility (the web renderer) has no dependable depth read for the foam and its screen
+	# copy is white, so both are switched off there rather than painting the pool milk-white.
+	var web: bool = OS.has_feature("web")
+	water_material.set_shader_parameter("screen_mix", 0.0 if web else 0.30)
+	water_material.set_shader_parameter("foam_strength", 0.0 if web else 1.0)
 	prop_manager.setup(sim)
 
 ## Every run gets one of the hand-built arenas, in rotation (see scripts/core/arena_maps.gd).

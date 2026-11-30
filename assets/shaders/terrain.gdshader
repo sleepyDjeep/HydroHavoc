@@ -8,6 +8,13 @@ uniform vec4 grid_line_color : source_color = vec4(0.12, 0.22, 0.12, 0.4);
 uniform float grid_line_width : hint_range(0.01, 0.2) = 0.05;
 uniform float roughness : hint_range(0.0, 1.0) = 0.75;
 
+// The wetness map published by WaterMeshBuilder: a 32x32 R8 texture covering the arena. Each
+// texel is how wet that cell is (0 dry, 1 submerged or at the waterline), computed against
+// the water surface including the eight neighbouring cells, so the wall just above the water
+// is wet even though it holds no water itself.
+uniform sampler2D wetness_texture : filter_linear, repeat_disable;
+uniform vec4 wet_color : source_color = vec4(0.09, 0.20, 0.22, 1.0);
+
 varying vec3 world_pos;
 varying vec3 world_normal;
 
@@ -35,7 +42,16 @@ void fragment() {
 
 	vec3 final_color = mix(terrain_col, grid_line_color.rgb, grid_mask * grid_line_color.a);
 
+	// Wet shoreline: world xz maps straight onto the 32x32 wetness map (the arena is 32 m
+	// across, centred on the origin), and linear filtering softens the cell edges.
+	vec2 surface_uv = (world_pos.xz + vec2(16.0)) / 32.0;
+	float wet = texture(wetness_texture, surface_uv).r;
+
+	final_color = mix(final_color, wet_color.rgb, wet * 0.75);
 	ALBEDO = final_color;
-	ROUGHNESS = roughness;
+	// Wet ground is darker and glossy: the low roughness is what makes the band catch the
+	// key light as a sheen rather than as a painted stripe.
+	ROUGHNESS = mix(roughness, 0.05, wet);
+	SPECULAR = mix(0.2, 1.0, wet);
 	METALLIC = 0.05;
 }

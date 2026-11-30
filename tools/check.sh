@@ -145,6 +145,16 @@ fi
 
 echo "OK: float heights match the baseline."
 
+echo "== art pass =="
+# The prop surfaces ship as texture files, the terrain gets the water surface heightfield
+# for its wet shoreline, and the water shader keeps its reflection/refraction uniforms.
+if ! "$GODOT" --headless --path "$ROOT" --script "res://tests/art_pass.gd"; then
+	echo "FAIL: the art pass regressed (texture, shoreline heightfield or water uniforms)." >&2
+	exit 1
+fi
+
+echo "OK: art pass holds."
+
 echo "== arena maps =="
 # Every hand-built arena: unique layout, starter pool, rim and cursor clean, and the measured
 # wave ramp still holds passively (wave 1 survivable, wave 5 not). Then the rotation itself.
