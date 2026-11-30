@@ -30,12 +30,20 @@ var wetness_bytes: PackedByteArray = PackedByteArray()
 ## Mean surface height of the wet cells, in world units. The reflection camera is mirrored
 ## through this plane; the wave displacement is centimetres and does not move it visibly.
 var water_level: float = 0.0
+## Recent wetness that outlives the water that caused it: cells keep a byte of damp after the
+## water recedes and dry out a little on every rebuild. The terrain shader draws it as the
+## darker, glossier ground a drained cell leaves behind. Updated inside the existing wetness
+## publish, so it adds no per-frame script work of its own.
+const DAMP_DECAY: int = 4
+var damp_bytes: PackedByteArray = PackedByteArray()
+var damp_texture: ImageTexture
 
 func _init(material: ShaderMaterial = null) -> void:
 	water_material = material
 	var zero: Image = Image.create(GRID_SIZE, GRID_SIZE, false, Image.FORMAT_R8)
 	zero.fill(Color(0, 0, 0))
 	wetness_texture = ImageTexture.create_from_image(zero)
+	damp_texture = ImageTexture.create_from_image(zero)
 
 ## Publishes how wet each cell is, 0..1. A cell holding water is fully wet. A dry cell takes
 ## the highest surface among its neighbours within two cells, so the basin wall - which stands
@@ -75,6 +83,22 @@ func _publish_wetness(sim: FluidSim) -> void:
 	wetness_bytes = data
 	var image: Image = Image.create_from_data(GRID_SIZE, GRID_SIZE, false, Image.FORMAT_R8, data)
 	wetness_texture.update(image)
+
+	# Dampness outlives the water: a cell that held water is soaked, and every dry rebuild dries
+	# it a little. This runs in the same loop budget as the wetness publish above.
+	var damp: PackedByteArray = PackedByteArray()
+	damp.resize(sim.CELL_COUNT)
+	var had_damp: bool = damp_bytes.size() == sim.CELL_COUNT
+	for i in range(sim.CELL_COUNT):
+		if sim.water[i] > MIN_WATER:
+			damp[i] = 255
+		elif had_damp:
+			damp[i] = maxi(0, int(damp_bytes[i]) - DAMP_DECAY)
+		else:
+			damp[i] = 0
+	damp_bytes = damp
+	var damp_image: Image = Image.create_from_data(GRID_SIZE, GRID_SIZE, false, Image.FORMAT_R8, damp)
+	damp_texture.update(damp_image)
 
 func build_mesh(sim: FluidSim) -> ArrayMesh:
 	# Published even when the arena is dry: the terrain then has no water to be wet against.

@@ -75,6 +75,8 @@ func _run() -> void:
 	var water_uniforms: Array = _uniform_names(water)
 
 	_ok("wetness_texture" in terrain_uniforms, "terrain shader takes the wetness map")
+	_ok("damp_texture" in terrain_uniforms and "damp_strength" in terrain_uniforms,
+		"terrain shader takes the receding-water dampness map")
 	# Screen and depth textures are built-in hints, not settable uniforms, so the shader source
 	# is the honest place to check that the refraction sample still exists.
 	var water_code: String = water.shader.code
@@ -168,6 +170,32 @@ func _run() -> void:
 				and not is_equal_approx(plane_after, plane_before),
 			"the reflection plane follows the pool's surface height",
 			"%.3f -> %.3f m" % [plane_before, plane_after])
+		var damp_tex: Variant = terrain.get_shader_parameter("damp_texture")
+		_ok(damp_tex is ImageTexture and damp_tex.get_width() == FluidSim.GRID_SIZE,
+			"terrain receives the 32x32 dampness map",
+			"%dx%d" % [damp_tex.get_width(), damp_tex.get_height()] if damp_tex is ImageTexture else "not set")
+		# Wet a bank cell, drain it, and the cell must stay damp and dry out on later rebuilds.
+		var cell: int = main.sim.get_index(4, 4)
+		main.sim.add_water(4, 4, 5.0)
+		main.rebuild_water(true)
+		await process_frame
+		var damp_wet: int = main.water_builder.damp_bytes[cell]
+		main.sim.water[cell] = 0.0
+		main.rebuild_water(true)
+		await process_frame
+		var damp_drained: int = main.water_builder.damp_bytes[cell]
+		_ok(damp_wet == 255 and damp_drained > 0 and damp_drained < damp_wet,
+			"a drained cell keeps damp ground and starts drying",
+			"%d -> %d" % [damp_wet, damp_drained])
+		for i in range(70):
+			main.rebuild_water(true)
+		_ok(main.water_builder.damp_bytes[cell] == 0,
+			"damp ground dries out after repeated dry rebuilds",
+			str(main.water_builder.damp_bytes[cell]))
+		var readme: String = FileAccess.get_file_as_string("res://README.md")
+		_ok("damp ground" in readme and "not flowing water or puddles" not in readme,
+			"README describes the shipped dampness behaviour",
+			"README.md" if "damp ground" in readme else "stale limitation text")
 		var after: PackedByteArray = main.water_builder.wetness_bytes
 		_ok(after != before, "the wetness map follows the water")
 

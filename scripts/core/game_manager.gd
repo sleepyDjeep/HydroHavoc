@@ -108,6 +108,9 @@ func _init_simulation() -> void:
 	# The terrain draws its wet shoreline from the water builder's wetness map, refreshed on
 	# every rebuild from the same simulation revision.
 	terrain_material.set_shader_parameter("wetness_texture", water_builder.wetness_texture)
+	# Receding water leaves damp ground behind; the map is published with the wetness map.
+	terrain_material.set_shader_parameter("damp_texture", water_builder.damp_texture)
+	terrain_material.set_shader_parameter("damp_strength", 1.0)
 	# Set explicitly rather than relying on shader defaults, so a harness can assert them and
 	# the two looks are tuned in one place.
 	water_material.set_shader_parameter("reflection_strength", 0.45)
@@ -115,16 +118,17 @@ func _init_simulation() -> void:
 	# Bright moving caustic filaments in the pool. Shader-only and built from TIME and world
 	# position, so it needs neither the depth buffer nor the screen copy and runs on WebGL 2.
 	water_material.set_shader_parameter("caustic_strength", 0.14)
-	# The mirror camera is reflected through the mean plane; the shader projects each fragment's
-	# actual world position back through that camera, so the sample follows the cell's height
-	# instead of assuming the fragment sits on the plane.
+	# The mirror camera is reflected through the mean plane; each fragment's lookup is offset by
+	# its height above that plane, so the cell samples a plane at its own surface height.
 	water_material.set_shader_parameter("reflection_projection", 1.0)
 	water_material.set_shader_parameter("reflection_height_scale", 0.08)
-	# Compatibility (the web renderer) has no dependable depth read for the foam and its screen
-	# copy is white, so both are switched off there rather than painting the pool milk-white.
+	# Compatibility (the web renderer) has no dependable depth read for the foam or the
+	# screen-space reflection, and its screen copy is white, so all three are switched off there
+	# rather than painting the pool milk-white or marching a flat depth buffer.
 	var web: bool = OS.has_feature("web")
 	water_material.set_shader_parameter("screen_mix", 0.0 if web else 0.30)
 	water_material.set_shader_parameter("foam_strength", 0.0 if web else 1.0)
+
 	# A real mirrored render, not a screen-space trick, so the props are actually mirrored
 	# under the surface. Built after the camera and water mesh exist (_ready has run onready).
 	water_reflection = WaterReflection.new()
