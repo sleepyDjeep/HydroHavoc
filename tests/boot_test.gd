@@ -175,6 +175,19 @@ func _run() -> void:
 		"score box fits inside the frame",
 		"x %.0f..%.0f of %d" % [score_rect.position.x, score_rect.end.x, VIEW.x])
 
+	# The stream dock is a fixed-height box at the bottom left; adding a line to it (the live
+	# bridge status) clipped its last children in the browser build before anyone noticed. Its
+	# contents are asserted to fit rather than measured by eye.
+	var dock: Control = hud.get_node("RootControl/StreamDock")
+	var dock_rect: Rect2 = dock.get_global_rect()
+	var clipped: Array = []
+	for child in dock.get_children():
+		var child_rect: Rect2 = (child as Control).get_global_rect()
+		if child_rect.end.y > dock_rect.end.y + 0.5 or child_rect.position.y < dock_rect.position.y - 0.5:
+			clipped.append("%s ends y=%.0f" % [child.name, child_rect.end.y])
+	_ok(clipped.is_empty(), "the stream dock's contents fit inside it",
+		"dock ends y=%.0f; %s" % [dock_rect.end.y, ", ".join(clipped) if not clipped.is_empty() else "nothing clipped"])
+
 	# --- no tofu in the strings the player reads --------------------------------------
 	var offenders: Array = []
 	_ascii_offenders(main, offenders)
