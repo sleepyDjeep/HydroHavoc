@@ -18,6 +18,10 @@ static var best_score: int = 0
 static var best_wave: int = 0
 static var best_won: bool = false
 static var runs_finished: int = 0
+## Live bridge: off unless the player opts in. The URL is the local relay's game socket
+## (tools/bridge/bridge.gd); the game never talks to a platform itself.
+static var bridge_enabled: bool = false
+static var bridge_url: String = "ws://127.0.0.1:8777"
 
 static func load_from_disk(path: String = "") -> void:
 	var target: String = path if not path.is_empty() else save_path
@@ -30,6 +34,8 @@ static func load_from_disk(path: String = "") -> void:
 	best_wave = int(cfg.get_value("progress", "best_wave", best_wave))
 	best_won = bool(cfg.get_value("progress", "best_won", best_won))
 	runs_finished = int(cfg.get_value("progress", "runs_finished", runs_finished))
+	bridge_enabled = bool(cfg.get_value("bridge", "enabled", bridge_enabled))
+	bridge_url = str(cfg.get_value("bridge", "url", bridge_url))
 
 static func save_to_disk(path: String = "") -> bool:
 	var target: String = path if not path.is_empty() else save_path
@@ -40,6 +46,8 @@ static func save_to_disk(path: String = "") -> bool:
 	cfg.set_value("progress", "best_wave", best_wave)
 	cfg.set_value("progress", "best_won", best_won)
 	cfg.set_value("progress", "runs_finished", runs_finished)
+	cfg.set_value("bridge", "enabled", bridge_enabled)
+	cfg.set_value("bridge", "url", bridge_url)
 	return cfg.save(target) == OK
 
 ## Push the in-memory values at the engine.

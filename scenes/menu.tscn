@@ -136,6 +136,20 @@ horizontal_alignment = 2
 [node name="FullscreenToggle" type="CheckButton" parent="SettingsPanel/VBox"]
 text = "Fullscreen"
 
+[node name="BridgeToggle" type="CheckButton" parent="SettingsPanel/VBox"]
+text = "Live bridge (local relay)"
+
+[node name="BridgeRow" type="HBoxContainer" parent="SettingsPanel/VBox"]
+theme_override_constants/separation = 12
+
+[node name="BridgeLabel" type="Label" parent="SettingsPanel/VBox/BridgeRow"]
+custom_minimum_size = Vector2(90, 0)
+text = "Relay URL"
+
+[node name="BridgeUrl" type="LineEdit" parent="SettingsPanel/VBox/BridgeRow"]
+size_flags_horizontal = 3
+text = "ws://127.0.0.1:8777"
+
 [node name="BtnBack" type="Button" parent="SettingsPanel/VBox"]
 custom_minimum_size = Vector2(0, 40)
 text = "BACK"

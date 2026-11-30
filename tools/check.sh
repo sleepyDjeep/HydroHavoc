@@ -107,6 +107,16 @@ fi
 
 echo "OK: shell holds."
 
+echo "== live bridge =="
+# The relay and the game's client, end to end over loopback: no platform account is used,
+# which is the point of keeping authentication in the stream tool rather than here.
+if ! "$GODOT" --headless --path "$ROOT" --script "res://tests/bridge_test.gd"; then
+	echo "FAIL: the live bridge broke." >&2
+	exit 1
+fi
+
+echo "OK: live bridge holds."
+
 echo "== donor name policy =="
 if ! "$GODOT" --headless --path "$ROOT" --script "res://tests/name_policy_test.gd"; then
 	echo "FAIL: donor name policy broke." >&2

@@ -18,6 +18,8 @@ var scene_change_enabled: bool = true
 @onready var volume_value: Label = $SettingsPanel/VBox/VolumeRow/VolumeValue
 @onready var fullscreen_toggle: CheckButton = $SettingsPanel/VBox/FullscreenToggle
 @onready var btn_back: Button = $SettingsPanel/VBox/BtnBack
+@onready var bridge_toggle: CheckButton = $SettingsPanel/VBox/BridgeToggle
+@onready var bridge_url: LineEdit = $SettingsPanel/VBox/BridgeRow/BridgeUrl
 
 func _ready() -> void:
 	# A run left paused must not pause the menu.
@@ -26,6 +28,8 @@ func _ready() -> void:
 	volume_slider.value = GameSettings.master_volume
 	volume_value.text = "%d%%" % int(round(GameSettings.master_volume * 100.0))
 	fullscreen_toggle.button_pressed = GameSettings.fullscreen
+	bridge_toggle.button_pressed = GameSettings.bridge_enabled
+	bridge_url.text = GameSettings.bridge_url
 	_refresh_best()
 
 	btn_start.pressed.connect(_on_start_pressed)
@@ -34,6 +38,8 @@ func _ready() -> void:
 	btn_back.pressed.connect(_on_back_pressed)
 	volume_slider.value_changed.connect(_on_volume_changed)
 	fullscreen_toggle.toggled.connect(_on_fullscreen_toggled)
+	bridge_toggle.toggled.connect(_on_bridge_toggled)
+	bridge_url.text_changed.connect(_on_bridge_url_changed)
 
 func _refresh_best() -> void:
 	best_label.text = "BEST %d - WAVE %d / %d" % [GameSettings.best_score,
@@ -63,6 +69,13 @@ func _on_volume_changed(value: float) -> void:
 func _on_fullscreen_toggled(pressed: bool) -> void:
 	GameSettings.fullscreen = pressed
 	GameSettings.apply_fullscreen()
+
+func _on_bridge_toggled(pressed: bool) -> void:
+	GameSettings.bridge_enabled = pressed
+	GameSettings.save_to_disk()
+
+func _on_bridge_url_changed(text: String) -> void:
+	GameSettings.bridge_url = text.strip_edges()
 
 func _on_quit_pressed() -> void:
 	Sfx.play("click")

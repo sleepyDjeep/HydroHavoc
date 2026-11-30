@@ -29,6 +29,7 @@ signal pause_changed(paused: bool)
 @onready var run_over_title: Label = $RootControl/RunOverLayer/Panel/VBox/RunOverTitle
 @onready var run_over_score: Label = $RootControl/RunOverLayer/Panel/VBox/RunOverScore
 @onready var pause_layer: Control = $RootControl/PauseLayer
+@onready var bridge_label: Label = $RootControl/StreamDock/BridgeLabel
 
 const ABILITY_LABELS: Array[String] = ["[1] Flash Freeze", "[2] Solar Ray", "[3] Seismic Anchor"]
 
@@ -89,6 +90,20 @@ func update_run(wave: int, wave_count: int, time_left: float, pieces_left: int, 
 		var seconds: int = int(ceil(maxf(time_left, 0.0)))
 		clock_label.text = "%d:%02d" % [seconds / 60, seconds % 60]
 		clock_label.modulate = Color(1.0, 1.0, 1.0) if seconds > 10 else Color(1.0, 0.35, 0.3)
+
+## The bridge is a small line in the mock dock: a stream needs to know at a glance whether a
+## gift on screen came from the relay or from the test buttons next to it.
+func update_bridge(state: int) -> void:
+	match state:
+		StreamBridge.State.LIVE:
+			bridge_label.text = "LIVE BRIDGE: ON"
+			bridge_label.modulate = Color(0.35, 1.0, 0.5)
+		StreamBridge.State.CONNECTING:
+			bridge_label.text = "LIVE BRIDGE: CONNECTING"
+			bridge_label.modulate = Color(1.0, 0.85, 0.3)
+		_:
+			bridge_label.text = "LIVE BRIDGE: OFF"
+			bridge_label.modulate = Color(0.6, 0.7, 0.8, 0.9)
 
 func show_run_over(won: bool, score: int, wave: int, wave_count: int) -> void:
 	run_over_title.text = "ARENA CLEARED" if won else "ARENA LOST"

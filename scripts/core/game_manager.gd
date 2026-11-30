@@ -21,6 +21,7 @@ const PROP_CAP_ALERT_INTERVAL: float = 2.0
 @onready var camera_3d: Camera3D = $CameraPivot/Camera3D
 @onready var hud: GameHUD = $GameHUD
 @onready var stream_events: StreamEventManager = $StreamEventManager
+@onready var bridge: StreamBridge = $StreamBridge
 
 # Simulation & Builders
 var sim: FluidSim
@@ -62,7 +63,18 @@ func _ready() -> void:
 	_init_simulation()
 	_init_cursor_pool()
 	_init_event_listeners()
+	_setup_bridge()
 	_start_run()
+
+## The live bridge is off unless a relay URL was configured, so the mock dock stays the only
+## source of events by default and a run never waits on a socket.
+func _setup_bridge() -> void:
+	bridge.setup(stream_events, GameSettings.bridge_url if GameSettings.bridge_enabled else "")
+	bridge.state_changed.connect(_on_bridge_state)
+	hud.update_bridge(bridge.state)
+
+func _on_bridge_state(state: int) -> void:
+	hud.update_bridge(state)
 
 func set_waves_active(active: bool) -> void:
 	waves_active = active
