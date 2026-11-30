@@ -254,42 +254,81 @@ func _get_prop_display_name(p_class: FloatingProp.PropClass) -> String:
 
 func _spawn_splash_vfx(pos: Vector3) -> void:
 	Sfx.play("splash")
-	# Clean procedural expanding splash ring
+	# A lit, nearly opaque white torus read as a solid donut lying on the water. An unshaded
+	# additive ring that fades out reads as spray instead, and the thin profile keeps it from
+	# covering the prop it belongs to.
 	var ring: MeshInstance3D = MeshInstance3D.new()
 	var torus: TorusMesh = TorusMesh.new()
-	torus.inner_radius = 0.2
-	torus.outer_radius = 0.35
+	torus.inner_radius = 0.26
+	torus.outer_radius = 0.34
 	ring.mesh = torus
-	ring.position = Vector3(pos.x, pos.y + 0.1, pos.z)
+	ring.position = Vector3(pos.x, pos.y + 0.06, pos.z)
 
 	var mat: StandardMaterial3D = StandardMaterial3D.new()
+	mat.shading_mode = BaseMaterial3D.SHADING_MODE_UNSHADED
 	mat.transparency = BaseMaterial3D.TRANSPARENCY_ALPHA
-	mat.albedo_color = Color(0.7, 0.95, 1.0, 0.8)
+	mat.blend_mode = BaseMaterial3D.BLEND_MODE_ADD
+	mat.cull_mode = BaseMaterial3D.CULL_DISABLED
+	mat.albedo_color = Color(0.55, 0.85, 1.0, 0.55)
 	ring.material_override = mat
 	add_child(ring)
 
 	var tw: Tween = create_tween().set_parallel(true)
-	tw.tween_property(ring, "scale", Vector3(3.0, 0.3, 3.0), 0.45).set_trans(Tween.TRANS_QUAD).set_ease(Tween.EASE_OUT)
-	tw.tween_property(mat, "albedo_color:a", 0.0, 0.45)
+	tw.tween_property(ring, "scale", Vector3(3.4, 0.25, 3.4), 0.5).set_trans(Tween.TRANS_QUAD).set_ease(Tween.EASE_OUT)
+	tw.tween_property(mat, "albedo_color:a", 0.0, 0.5).set_trans(Tween.TRANS_QUAD).set_ease(Tween.EASE_IN)
 	tw.chain().tween_callback(ring.queue_free)
 
+## Soft round falloff, generated once: a plain sphere is a hard-edged ball, and a puff needs
+## alpha that reaches zero at its rim or the quad shows its own square.
+static var _puff_texture: ImageTexture
+
+func puff_texture() -> ImageTexture:
+	if _puff_texture:
+		return _puff_texture
+	var size: int = 64
+	var img: Image = Image.create(size, size, false, Image.FORMAT_RGBA8)
+	var centre: Vector2 = Vector2(size, size) * 0.5
+	for y in size:
+		for x in size:
+			var d: float = (Vector2(x + 0.5, y + 0.5) - centre).length() / (size * 0.5)
+			var a: float = clampf(1.0 - d, 0.0, 1.0)
+			img.set_pixel(x, y, Color(1.0, 1.0, 1.0, a * a))
+	_puff_texture = ImageTexture.create_from_image(img)
+	return _puff_texture
+
 func _spawn_steam_confetti_vfx(pos: Vector3) -> void:
-	# Steam expansion sphere
-	var steam: MeshInstance3D = MeshInstance3D.new()
-	var sm: SphereMesh = SphereMesh.new()
-	sm.radius = 0.5
-	sm.height = 1.0
-	steam.mesh = sm
-	steam.position = pos
+	# Three billboarded soft puffs rising and fading, with the group freed once they are gone.
+	var puff: Node3D = Node3D.new()
+	puff.position = pos
+	add_child(puff)
+	var offsets: Array[Vector3] = [
+		Vector3(0.0, 0.2, 0.0),
+		Vector3(-0.4, -0.05, 0.25),
+		Vector3(0.35, 0.1, -0.25),
+	]
+	for i in offsets.size():
+		var quad: MeshInstance3D = MeshInstance3D.new()
+		var mesh: QuadMesh = QuadMesh.new()
+		mesh.size = Vector2(1.5, 1.5)
+		quad.mesh = mesh
+		quad.position = offsets[i]
+		quad.scale = Vector3.ONE * 0.45
+		var mat: StandardMaterial3D = StandardMaterial3D.new()
+		mat.shading_mode = BaseMaterial3D.SHADING_MODE_UNSHADED
+		mat.transparency = BaseMaterial3D.TRANSPARENCY_ALPHA
+		mat.billboard_mode = BaseMaterial3D.BILLBOARD_ENABLED
+		mat.cull_mode = BaseMaterial3D.CULL_DISABLED
+		mat.albedo_texture = puff_texture()
+		mat.albedo_color = Color(1.0, 0.97, 0.92, 0.5)
+		quad.material_override = mat
+		puff.add_child(quad)
 
-	var mat: StandardMaterial3D = StandardMaterial3D.new()
-	mat.transparency = BaseMaterial3D.TRANSPARENCY_ALPHA
-	mat.albedo_color = Color(1.0, 0.95, 0.8, 0.9)
-	steam.material_override = mat
-	add_child(steam)
+		var tw: Tween = create_tween().set_parallel(true)
+		tw.tween_property(quad, "scale", Vector3.ONE * (2.2 + float(i) * 0.35), 0.6) \
+			.set_trans(Tween.TRANS_QUAD).set_ease(Tween.EASE_OUT)
+		tw.tween_property(quad, "position", offsets[i] + Vector3(0.0, 1.7 + float(i) * 0.2, 0.0), 0.6)
+		tw.tween_property(mat, "albedo_color:a", 0.0, 0.6).set_trans(Tween.TRANS_QUAD).set_ease(Tween.EASE_IN)
 
-	var tw: Tween = create_tween().set_parallel(true)
-	tw.tween_property(steam, "scale", Vector3(2.5, 3.5, 2.5), 0.5).set_trans(Tween.TRANS_QUAD).set_ease(Tween.EASE_OUT)
-	tw.tween_property(steam, "position:y", pos.y + 2.0, 0.5)
-	tw.tween_property(mat, "albedo_color:a", 0.0, 0.5)
-	tw.chain().tween_callback(steam.queue_free)
+	var done: Tween = create_tween()
+	done.tween_interval(0.65)
+	done.tween_callback(puff.queue_free)

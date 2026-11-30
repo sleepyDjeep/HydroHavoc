@@ -28,6 +28,8 @@ const TOL_M: float = 0.005
 ## The settled half runs the real _process, so it also carries the bob and the lerp.
 const TOL_SETTLED: float = 0.02
 const BASIN_DEPTH: float = 2.0
+## Deeper than the anchor is tall, which is where the bed rule used to hide it.
+const DEEP_DEPTH: float = 4.0
 const BASIN_RADIUS: int = 4
 const SETTLE_TICKS: int = 240
 ## The position lerps towards the surface at delta * 12, so skip the approach.
@@ -63,18 +65,18 @@ func _spawn(parent: Node, sim: FluidSim, cls: int) -> FloatingProp:
 ## A flat basin of BASIN_DEPTH around cell (16,16), which is the cell world position (0,0)
 ## lands in. The water is placed directly rather than stepped, so the surface stays put while
 ## the prop is driven and every number below is surface-relative.
-func _basin() -> FluidSim:
+func _basin(depth: float = BASIN_DEPTH) -> FluidSim:
 	var sim: FluidSim = FluidSim.new()
 	var centre: int = int(FluidSim.GRID_SIZE * 0.5)
 	for dz in range(-BASIN_RADIUS, BASIN_RADIUS + 1):
 		for dx in range(-BASIN_RADIUS, BASIN_RADIUS + 1):
-			sim.add_water(centre + dx, centre + dz, BASIN_DEPTH)
+			sim.add_water(centre + dx, centre + dz, depth)
 	return sim
 
 ## Drop a prop into the basin and let its own _process settle it, then describe where the
 ## geometry ended up relative to the water surface.
-func _settle(main: Node, cls: int) -> Dictionary:
-	var sim: FluidSim = _basin()
+func _settle(main: Node, cls: int, basin_depth: float = BASIN_DEPTH) -> Dictionary:
+	var sim: FluidSim = _basin(basin_depth)
 	var surface: float = sim.get_water_height_at_world_pos(0.0, 0.0)
 	var depth: float = sim.get_water_depth_at_world_pos(0.0, 0.0)
 	var prop: FloatingProp = _spawn(main, sim, cls)
@@ -199,6 +201,16 @@ func _run() -> void:
 			_ok(float(settled["top_dy"]) > 0.0,
 				label + " still clears the surface from the bed",
 				"top %+.2f m" % float(settled["top_dy"]))
+			# Past the prop's own height the bed is no longer where it can be seen from, so it
+			# stops sinking with its crown still out of the water.
+			var deep: Dictionary = _settle(main, cls, DEEP_DEPTH)
+			var deep_top: float = float(deep["top_dy"])
+			_ok(deep_top > 0.05 and deep_top < 0.75,
+				label + " keeps its crown above deep water",
+				"top %+.2f m in %.1f m of water" % [deep_top, DEEP_DEPTH])
+			_ok(float(deep["origin_dy"]) > -DEEP_DEPTH + 1.0,
+				label + " stops sinking before it leaves the light",
+				"origin %+.2f m, bed at %+.2f m" % [float(deep["origin_dy"]), -DEEP_DEPTH])
 		else:
 			_ok(absf(float(settled["origin_dy"]) - offset) <= TOL_SETTLED,
 				label + " settles at its y offset above the surface",

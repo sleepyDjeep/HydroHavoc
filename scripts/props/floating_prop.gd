@@ -80,6 +80,9 @@ var nameplate_scale: float = 1.0
 ## Gap between the fitted geometry's top and the plate, in metres.
 const PLATE_ABOVE_PROP: float = 0.55
 
+## How much of the heavy anchor's top stays above the surface in water deeper than the prop.
+const CROWN_CLEARANCE: float = 0.25
+
 func _ready() -> void:
 	rocking_seed = randf() * 100.0
 	_build_visuals()
@@ -150,9 +153,14 @@ func _process(delta: float) -> void:
 			fluid_sim.inject_splash_wave(position.x, position.z, 0.4)
 
 		if prop_class == PropClass.HEAVY_ANCHOR:
-			# Heavy anchor sinks to the rocky bed and acts as an obstacle
+			# Heavy anchor sinks to the rocky bed and acts as an obstacle. The bed wins only
+			# while the anchor can still be seen: in water deeper than the prop it went under
+			# entirely and only the crown showed, so past that it hangs with its crown clear
+			# of the surface instead of disappearing.
 			var terrain_y: float = surface_y - water_depth
-			position.y = lerpf(position.y, terrain_y + 0.25, delta * 8.0)
+			var bed_seat: float = terrain_y + 0.25
+			var crown_seat: float = surface_y - maxf(visual_top - CROWN_CLEARANCE, 0.0)
+			position.y = lerpf(position.y, maxf(bed_seat, crown_seat), delta * 8.0)
 			# Very low drift
 			position.x += flow_vec.x * delta * 0.15
 			position.z += flow_vec.y * delta * 0.15
@@ -424,6 +432,9 @@ func _create_crate_mesh() -> void:
 		inst.scale = Vector3(0.35, 0.35, 0.35)
 		add_child(inst)
 		visual_mesh = inst
+		# The GLB ships without a texture, so it drew as a blank box at 40 px. Planks are
+		# generated once and shared by every crate rather than stored as an asset.
+		_apply_material(inst, crate_material())
 	else:
 		# Procedural wooden crate
 		visual_mesh = Node3D.new()
@@ -488,6 +499,46 @@ func _create_anchor_mesh() -> void:
 	fluke.position = Vector3(0, -0.35, 0)
 	fluke.material_override = mat_iron
 	visual_mesh.add_child(fluke)
+
+## Wooden planks with a seam every fourth row and a little grain, 64x64: the crate is about
+## 40 px on screen at 720p, so anything finer is invisible and anything bigger is waste.
+static var _crate_material: StandardMaterial3D
+
+func crate_material() -> StandardMaterial3D:
+	if _crate_material:
+		return _crate_material
+	var side: int = 64
+	var plank: int = 16
+	var img: Image = Image.create(side, side, false, Image.FORMAT_RGB8)
+	var rng: RandomNumberGenerator = RandomNumberGenerator.new()
+	rng.seed = 20261130 # fixed, so the grain does not change between runs
+	var rows: Array[Color] = []
+	for row in side / plank:
+		var shade: float = 0.82 + float(row % 2) * 0.1 + rng.randf_range(-0.06, 0.06)
+		rows.append(Color(0.62, 0.42, 0.24) * shade)
+	for y in side:
+		var base: Color = rows[y / plank]
+		for x in side:
+			var colour: Color = base
+			if y % plank == 0 or y % plank == plank - 1:
+				colour = base.darkened(0.45) # seam between planks
+			else:
+				var grain: float = sin(float(x) * 0.55 + float(y) * 1.9 + rng.randf() * 0.35) * 0.05
+				colour = base.lightened(grain) if grain > 0.0 else base.darkened(-grain)
+			img.set_pixel(x, y, colour)
+	var mat: StandardMaterial3D = StandardMaterial3D.new()
+	mat.albedo_texture = ImageTexture.create_from_image(img)
+	mat.roughness = 0.8
+	_crate_material = mat
+	return _crate_material
+
+## Overrides every mesh below a model. The GLB's own materials are what ship with the
+## exported model, and replacing them is the only way to give it a surface it never had.
+func _apply_material(node: Node, mat: Material) -> void:
+	if node is MeshInstance3D:
+		(node as MeshInstance3D).material_override = mat
+	for child in node.get_children():
+		_apply_material(child, mat)
 
 func _create_mascot_mesh() -> void:
 	var mascot_path: String = "res://assets/models/characters/streamer_mascot.glb"

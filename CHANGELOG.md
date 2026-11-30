@@ -40,6 +40,11 @@ All notable changes to this project are recorded here. Dates are commit dates; t
 
 ### Fixed
 
+- The gift crate rendered as a blank box: its GLB ships without a texture, so it now gets a generated plank texture (one 64x64 image shared by every crate) applied over the model's own materials.
+- Splash rings were lit, nearly opaque white tori that read as donuts lying on the water; they are now thin unshaded additive rings that fade out as they expand. The steam puff was an oversized lit sphere; it is now three soft billboarded puffs, from a generated alpha falloff, that rise and fade.
+- The heavy anchor sank until only its crown showed in water deeper than the prop. It still rests on the bed in shallow water, but past that it hangs with its crown above the surface. `tests/float_height.gd` now settles it into a 4 m basin as well and asserts the crown clearance (34 checks).
+- The water's only foam was a band around the surface's UV rectangle, so the shoreline was drawn along the edge of the mesh - a hard rectangular rim - and the water read as a slab. Foam is now keyed to the water column measured from the depth buffer, so it follows the bank wherever the water meets it, with a churned edge rather than a clean gradient.
+- The stream dock clipped its own contents once the live-bridge status line was added under the mock buttons, which the browser check showed and no test could see: `tests/boot_test.gd` now asserts every dock child sits inside the dock's rect, and the dock is tall enough for its four rows. (The dock fix shipped in the web milestone; this note was meant to go with it.)
 - Nameplates inherited the prop's wave rocking and slid sideways off the prop they label; they are now top-level nodes pinned above it.
 
 ## [0.1.1] - 2026-11-24
