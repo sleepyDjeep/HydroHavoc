@@ -20,6 +20,11 @@ extends RefCounted
 ## arena about 27 s in. The ramp between them assumes the player boils, freezes or digs;
 ## that assumption has NOT been play-tested by a human yet.
 ##
+## The map rotation is held to the same test: tests/map_variety.gd rains a passive wave on
+## every arena at wave 1's and wave 5's rate and requires the same split (27.6-28.4 L and
+## 59.1-60.9 L on the three shipped maps), so a new layout cannot make an idle wave free or
+## unwinnable.
+##
 ## This class is deliberately pure: it owns no nodes and no fluid state, so tests can drive
 ## it with a fake clock (tests/run_loop_test.gd).
 

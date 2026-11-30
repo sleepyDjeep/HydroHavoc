@@ -145,6 +145,16 @@ fi
 
 echo "OK: float heights match the baseline."
 
+echo "== arena maps =="
+# Every hand-built arena: unique layout, starter pool, rim and cursor clean, and the measured
+# wave ramp still holds passively (wave 1 survivable, wave 5 not). Then the rotation itself.
+if ! "$GODOT" --headless --path "$ROOT" --script "res://tests/map_variety.gd"; then
+	echo "FAIL: the arena rotation broke." >&2
+	exit 1
+fi
+
+echo "OK: arena maps hold."
+
 echo "== prop silhouettes =="
 # The rendered check needs a real framebuffer, so it runs only where a display exists: CI
 # stays green and headless, while a developer machine measures the actual pixels instead of

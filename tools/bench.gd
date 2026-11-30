@@ -181,7 +181,7 @@ func _run() -> void:
 	main.cursor_root.visible = false
 	main.hud.visible = false
 	main.set_waves_active(true)
-	main._start_run()
+	main._start_run(0) # pin the arena: the recorded numbers belong to the starter basin
 
 	# Fill the budget rather than spawning past it: a refused spawn would measure the cap
 	# instead of the load the cap is supposed to survive.

@@ -63,6 +63,12 @@ var run: RunDirector
 ## wave's rain cannot move the water level under a pixel capture. The run is otherwise
 ## untouched: score, HUD and placement gates behave as normal.
 var waves_active: bool = true
+## The arena this run was built on, and the one the next run will use. The rotation is
+## deterministic: boot starts the original basin, every restart moves to the next map, and
+## after the last one the cycle wraps. tests/map_variety.gd pins that order.
+var map_index: int = 0
+var next_map_index: int = 0
+var current_map_id: String = ""
 
 func _ready() -> void:
 	GameSettings.apply()
@@ -99,29 +105,16 @@ func _init_simulation() -> void:
 	water_builder = WaterMeshBuilder.new(water_material)
 	prop_manager.setup(sim)
 
-## One flat island with a starter reservoir in the middle. Re-applied on every restart, so
-## a run always begins from the same arena.
-func _build_starter_map() -> void:
-	for y in range(FluidSim.GRID_SIZE):
-		for x in range(FluidSim.GRID_SIZE):
-			# Base elevation of 1.0
-			sim.set_terrain(x, y, 1.0)
-
-	# Build a starter reservoir in the center
-	for i in range(12, 20):
-		sim.set_terrain(i, 11, 2.5)
-		sim.set_terrain(i, 20, 2.5)
-		sim.set_terrain(11, i, 2.5)
-		sim.set_terrain(20, i, 2.5)
-
-	# Add starter water inside the reservoir
-	for y in range(13, 19):
-		for x in range(13, 19):
-			sim.add_water(x, y, 1.2)
+## Every run gets one of the hand-built arenas, in rotation (see scripts/core/arena_maps.gd).
+## The map is built on a reset sim, so a restart cannot inherit water or walls from the last
+## one. Tests and the bench pass an explicit index when they need a fixed arena.
+func _build_arena_map(index: int) -> void:
+	ArenaMaps.apply(sim, index)
 
 ## The whole run: score, cooldowns, arena, props, piece queue and the wave director. Called
-## from _ready() and from the restart key once a run is over.
-func _start_run() -> void:
+## from _ready() and from the restart key once a run is over. An explicit map index pins the
+## arena (the bench and any harness that measures terrain); -1 takes the next in rotation.
+func _start_run(map_override: int = -1) -> void:
 	score = 0
 	multiplier = 1.0
 	combo_timer = 0.0
@@ -133,7 +126,10 @@ func _start_run() -> void:
 	sim_accum = 0.0
 	prop_cap_alert_timer = 0.0
 	props_refused = 0
-	cursor_grid_pos = Vector2i(16, 16)
+	map_index = map_override if map_override >= 0 else next_map_index
+	next_map_index = (map_index + 1) % ArenaMaps.count()
+	current_map_id = ArenaMaps.id(map_index)
+	cursor_grid_pos = ArenaMaps.CURSOR_CELL
 
 	for prop in prop_manager.active_props.duplicate():
 		if is_instance_valid(prop):
@@ -141,7 +137,7 @@ func _start_run() -> void:
 	prop_manager.active_props.clear()
 
 	sim.reset()
-	_build_starter_map()
+	_build_arena_map(map_index)
 	rebuild_terrain()
 	rebuild_water(true)
 
@@ -162,7 +158,8 @@ func _start_run() -> void:
 
 func _on_run_wave_started(wave: int, pieces: int, rain_per_second: float, _seconds: float) -> void:
 	hud.show_alert("WAVE %d / %d" % [wave, RunDirector.WAVE_COUNT],
-		"%d pieces - rain %.1f L/s - keep the drain down" % [pieces, rain_per_second],
+		"%s - %d pieces - rain %.1f L/s - keep the drain down"
+		% [ArenaMaps.title(map_index), pieces, rain_per_second],
 		Color(0.3, 0.85, 1.0))
 	Sfx.play("click")
 

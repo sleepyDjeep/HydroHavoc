@@ -2,7 +2,7 @@
 
 A 2.5D water-puzzle game in the spirit of *Wetrix*, built in Godot 4.7 with a streamer audience in mind: viewers drop water and props into the arena you are trying to keep above sea level.
 
-**Status: prototype.** The simulation, placement rules, scoring on evaporation, four floating prop classes, a five-wave run loop with win/lose, a menu with pause, settings and saved bests, procedural sound, and a mock audience-event dock are in place. There is no live platform connection and no public build yet. See [What works](#what-works) and [What is not built yet](#what-is-not-built-yet) before assuming any feature exists.
+**Status: prototype.** The simulation, placement rules, scoring on evaporation, four floating prop classes, three hand-built arenas that rotate per run, a five-wave run loop with win/lose, a menu with pause, settings and saved bests, procedural sound, and a mock audience-event dock are in place. There is no live platform connection and no public build yet. See [What works](#what-works) and [What is not built yet](#what-is-not-built-yet) before assuming any feature exists.
 
 ![HydroHavoc, early build capture with procedural placeholder art](screenshot_props_slice.png)
 
@@ -14,6 +14,7 @@ A 2.5D water-puzzle game in the spirit of *Wetrix*, built in Godot 4.7 with a st
 
 - **Water simulation** — a 32x32 heightfield stepped at a fixed 30 Hz with explicit flux advection (`scripts/core/fluid_sim.gd`). Water flows downhill, drains over the arena rim, and total spilled volume is accumulated separately from what is still on the field.
 - **Placement** — a rotating polyomino queue with six piece kinds: wall (upper), trench (downer), water drop, fireball, bomb and sponge (`scripts/core/piece_manager.gd`). 11 shape templates, 4 pieces visible in the queue.
+- **Three hand-built arenas** — Starter Basin (the original), Twin Basins (two 4x4 pools in opposite corners) and Causeway (the basin split by a low wall). A run starts on one and every restart moves to the next, wrapping after the third; `scripts/core/arena_maps.gd` builds them as pure heightfields and the wave-start alert names the map. `tests/map_variety.gd` (41 checks, in the gate) pins the rotation, checks each arena starts with 28-43 L of pooled water, a dry rim and a buildable cursor cell, and rains a passive 45 s wave at wave 1's and wave 5's rate: every arena spills 27.6-28.4 L in wave 1 (under the 35 L drain) and 59.1-60.9 L in wave 5 (over it), so the measured ramp still holds and a new layout cannot turn a wave into a free pass or an unwinnable one.
 - **Abilities on `1` / `2` / `3`** — Flash Freeze (10 s cooldown), Solar Ray (4 s), Seismic Anchor (12 s). Each is gated by its own cooldown and the HUD buttons show the remaining seconds and disable themselves (`scripts/core/game_manager.gd`, `scripts/ui/game_hud.gd`).
 - **Five-wave run loop** — a wave hands out a finite piece budget (16, 15, 14, 13, 12) and rains at a fixed rate (0.7, 0.9, 1.1, 1.3, 1.5 L/s). The drain meter is the clock: crossing 35 L of spill ends the run, clearing all five waves wins it, and each clear pays `400 x wave`. A six-second break sits between waves, `R` starts a fresh run from the over screen, and the top bar shows the wave, the clock and the pieces left (`scripts/core/run_director.gd`). The rain rates are measured, not guessed: a passive arena spills 15.8 L per 45 s wave at 0.4 L/s, 31.5 L at 0.8 and 47.3 L at 1.2, so wave 1 tolerates an idle player while wave 5 overflows one about 27 s in. The ramp assumes the player boils, freezes or digs; it has **not** been play-tested by a human yet.
 - **Scoring** — only evaporation scores. Boiling standing water with a fireball, Solar Ray or sponge raises a multiplier; the multiplier decays back to 1x after 5 s without a boil.
@@ -28,7 +29,6 @@ A 2.5D water-puzzle game in the spirit of *Wetrix*, built in Godot 4.7 with a st
 ## What is not built yet
 
 - **No in-game platform client.** Twitch, TikTok, Kick and YouTube are not connected directly: there is no OAuth flow, no EventSub subscription and no TikTok protocol client in the game. The relay takes normalised events from whatever stream tool the broadcaster already uses. TikTok has no official gift API, so it needs a third-party relay that can POST; that is a limitation of the platform, not a promise this project makes.
-- **One hand-built starting map** per run; every restart rebuilds the same arena.
 - **Nothing is published.** The Windows and Web presets exist (`export_presets.cfg`) and the Web build now boots and plays in Chromium from a local server, but no build is committed or hosted. The old GitHub Pages demo was a pre-Phase-0 export; republishing is a deliberate decision, not a background step. The browser build uses the Compatibility (WebGL 2) renderer, so FXAA is unavailable there and the engine logs one warning about it.
 - **Placeholder art throughout.** Procedural meshes and shaders, with generated textures rather than authored ones: the crate's plank texture and the steam puff's soft falloff are built in code at load, and the duck, anchor and mascot are still untextured primitive geometry. There are no reflections, refraction or wet shoreline on the terrain.
 - **The water is one depth-keyed surface.** Foam appears where the water column thins against the bank (measured from the depth buffer, so it follows the real shoreline); the wave motion and the water colour are still shader-only looks, not a simulation of what the surface should reflect.
@@ -121,6 +121,7 @@ scenes/ui/hud.tscn            Top bar, score, queue, ability buttons, mock dock
 scripts/core/fluid_sim.gd     Heightfield water: flux advection, spill accounting, revision counter
 scripts/core/game_manager.gd  Input, placement, scoring, abilities, hazards, quake
 scripts/core/piece_manager.gd Piece templates, weighted queue, rotation
+scripts/core/arena_maps.gd   Hand-built starting arenas and their per-run rotation
 scripts/core/stream_event_manager.gd  Mock audience event hub (no network)
 scripts/core/name_policy.gd   Donor-name clamp and blocklist for on-screen names
 scripts/core/terrain_mesh_builder.gd  Terrain surface mesh
@@ -130,13 +131,14 @@ scripts/props/floating_prop.gd Buoyancy, drift, tilt, nameplate
 scripts/ui/game_hud.gd        Meter/queue/cooldown updates, alerts
 assets/shaders/               Terrain and water shaders
 tools/check.sh                Import, parse and test gate used locally and in CI
+tests/map_variety.gd          Arena layouts, starter pools and passive wave probes
 ```
 
 ## Verification status
 
-Last checked on 2026-11-24 with Godot 4.7.2:
+Last checked on 2026-11-30 with Godot 4.7.2:
 
-- `--headless --import` completed and all 12 scripts passed `--check-only`.
+- `--headless --import` completed and all 31 scripts passed `--check-only`.
 - Prop sizes are part of the gate: `tests/prop_size.gd` runs headless and compares each class's target height, fitted scale, seating and 720p projected extent against `tests/prop_size_baseline.json`, so a sizing change fails CI without a window.
 - Boot, input and HUD are part of the gate: `tests/boot_test.gd` presses `ability_1`/`ability_2`/`ability_3` through the real `InputMap` and asserts each starts its cooldown (10/4/12 s), greys its HUD button and refuses to re-fire while cooling, then re-arms at zero; it lays the HUD out in a 1920x1080 SubViewport and asserts the water and drain meters clear the score box, and walks every runtime string for non-ASCII text.
 - Float height is part of the gate too: `tests/float_height.gd` pins each class's submerge fraction, y offset and the resulting draft (`SUBMERGE_FRACTION * height - offset`: duck 0.33 m, crate 0.088 m, anchor 0.21 m, mascot 0.21 m), then settles each prop into a real 2 m basin of a real `FluidSim` through its own `_process` and checks the geometry lands there — including the anchor's bed clearance, and a second 4 m basin proving the anchor stops sinking with its crown still out of the water instead of disappearing under the surface.
@@ -145,10 +147,11 @@ Last checked on 2026-11-24 with Godot 4.7.2:
 - The Web export was checked in Chromium (2026-11-30): exported with `--export-release "Web"`, served from loopback with correct `application/wasm`, and played - the engine booted on the Compatibility renderer, the menu drew, Start loaded the arena with terrain, water, HUD and the wave alert, and the network log showed only the three build files. That check found one real defect: the new bridge status line overflowed the stream dock and was clipped, which `tests/boot_test.gd` now asserts against (the dock's children must fit inside it). No build is committed; `build/` is gitignored.
 - The live bridge is part of the gate: `tests/bridge_test.gd` starts the relay on loopback, connects the real scene to it, and delivers one event over the WebSocket and one as the HTTP POST a stream tool sends, then reads both back from the game's donor bookkeeping; it also checks a malformed body is refused with 400 and never reaches the game, and that the client notices the relay going away. 13 checks. No platform account is involved, which is the point: authentication lives in the stream tool.
 - The shell is part of the gate: `tests/shell_test.gd` round-trips settings and bests through a scratch config file, checks the volume slider reaches the master bus, that every audio cue carries samples, that the menu's Start/Settings/Back buttons do what they say, that `Esc` pauses and resumes the run, and that a finished run writes its score to disk. 27 checks. The file itself is written to `user://hydro_havoc.cfg` (`%APPDATA%\Godot\app_userdata\HydroHavoc\hydro_havoc.cfg` on Windows).
+- The arena rotation is part of the gate: `tests/map_variety.gd` pins the three hand-built maps (unique layouts, 28.8-43.2 L starter pools, dry rims, buildable cursor cell), probes each passively for a full 45 s wave at 0.7 and 1.5 L/s (wave 1 spills 27.6-28.4 L, under the 35 L drain; wave 5 spills 59.1-60.9 L, over it), and boots the scene to check that boot is the starter basin, each restart advances, the cycle wraps, props are cleared and the pool is replaced rather than added to. 41 checks.
 - The run loop is part of the gate: `tests/run_loop_test.gd` drives the wave director with a fake clock (budgets, rain accrual, wave clear and bonus, break, win, loss, no placement after the end) and then boots the real scene to check that a frame's rain reaches the field and the conservation ledger, that a placement spends a piece, that crossing the drain threshold ends the run with the overlay, and that a restart begins a fresh run. 36 checks.
 - A scripted windowed boot of `scenes/main.tscn` ran 37 assertions with 0 failures: all four prop classes spawned with distinct geometry, the top-bar meters were measured clear of the score box, abilities `1`/`2`/`3` bound to the expected keycodes and applied their cooldowns, and no non-ASCII text was left in runtime strings.
 
-Not verified: performance, the web export, the 9:16 layout on a portrait canvas, and any real platform API.
+Not verified: the 9:16 HUD arrangement on a physical portrait display, any real platform API, and the wave ramp's difficulty with a human player.
 
 ## Repo notes
 
