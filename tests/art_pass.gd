@@ -87,6 +87,12 @@ func _run() -> void:
 		"water shader can turn off the web-incompatible screen copy and foam")
 	_ok("reflection_texture" in water_uniforms and "planar_strength" in water_uniforms,
 		"water shader takes the planar reflection and its strength")
+	_ok("caustic_strength" in water_uniforms and "caustic_color" in water_uniforms
+			and "caustic_scale" in water_uniforms, "water shader has caustic light uniforms")
+	_ok("caustic_pattern" in water_code and "world_pos" in water_code,
+		"water shader generates caustics from world position and time")
+	_ok(water.get_shader_parameter("caustic_strength") != null,
+		"water material sets the caustic strength")
 
 	# The planar reflection is a second camera, not a shader-only look: it has to exist, render
 	# to a viewport, and skip both the water (or it would recurse) and the nameplates (or their

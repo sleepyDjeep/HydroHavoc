@@ -112,6 +112,9 @@ func _init_simulation() -> void:
 	# the two looks are tuned in one place.
 	water_material.set_shader_parameter("reflection_strength", 0.45)
 	water_material.set_shader_parameter("refraction_strength", 0.030)
+	# Bright moving caustic filaments in the pool. Shader-only and built from TIME and world
+	# position, so it needs neither the depth buffer nor the screen copy and runs on WebGL 2.
+	water_material.set_shader_parameter("caustic_strength", 0.14)
 	# Compatibility (the web renderer) has no dependable depth read for the foam and its screen
 	# copy is white, so both are switched off there rather than painting the pool milk-white.
 	var web: bool = OS.has_feature("web")

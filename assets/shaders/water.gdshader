@@ -30,6 +30,12 @@ uniform float foam_strength : hint_range(0.0, 1.0) = 1.0;
 // the default top-down camera instead of only at grazing angles.
 uniform sampler2D reflection_texture : hint_default_black, filter_linear;
 uniform float planar_strength : hint_range(0.0, 1.0) = 0.85;
+// Caustic light: the bright filaments sunlight focuses through a moving surface. This is a
+// procedural look, not a photon simulation - it rides on the water colour and is strongest
+// over the shallow bank, where the pool floor is visible through the surface.
+uniform vec4 caustic_color : source_color = vec4(0.72, 0.95, 1.0, 1.0);
+uniform float caustic_strength : hint_range(0.0, 1.0) = 0.14;
+uniform float caustic_scale : hint_range(0.2, 8.0) = 1.5;
 
 // The only way to know where the water meets the bank: the scene's own depth buffer. The old
 // foam was a band around the surface's UV rectangle, so it drew a rectangle along the edge of
@@ -39,11 +45,26 @@ uniform sampler2D depth_texture : hint_depth_texture, filter_nearest;
 // water instead of ending at a clean line. This is a refraction look, not a light simulation.
 uniform sampler2D screen_texture : hint_screen_texture, filter_linear;
 
+varying vec3 world_pos;
+
 void vertex() {
 	// Gentle wave displacement
 	float wave1 = sin(VERTEX.x * 2.5 + TIME * wave_speed) * cos(VERTEX.z * 2.5 + TIME * wave_speed * 0.8);
 	float wave2 = sin(VERTEX.x * 4.0 - TIME * wave_speed * 1.2) * 0.5;
 	VERTEX.y += (wave1 + wave2) * wave_amplitude;
+	world_pos = (MODEL_MATRIX * vec4(VERTEX, 1.0)).xyz;
+}
+
+// Two warped sine fields, folded into thin bright filaments: the classic cheap caustic look.
+// It scrolls with TIME, so the light moves even when the surface itself is calm.
+float caustic_pattern(vec2 p) {
+	vec2 q = p + 0.30 * vec2(sin(p.y * 1.3 + TIME * 0.6), cos(p.x * 1.1 - TIME * 0.8));
+	float a = sin(q.x * 2.1 + TIME * 0.9) * sin(q.y * 1.7 - TIME * 1.1);
+	float b = sin((q.x - q.y) * 1.4 + TIME * 0.7);
+	// Fold two waves into thin zero-crossings, then keep only the sharpest ones: a sparse
+	// few filaments rather than a net over the whole pool.
+	float lines = abs(a * 0.85 + b * 0.45);
+	return pow(1.0 - clamp(lines, 0.0, 1.0), 9.0);
 }
 
 void fragment() {
@@ -87,6 +108,17 @@ void fragment() {
 	vec3 reflection = mix(sky_color.rgb, mirrored, planar_strength);
 	float reflectivity = clamp(0.35 + 0.65 * fresnel, 0.0, 1.0) * reflection_strength;
 	surface = mix(surface, reflection, reflectivity);
+
+	// Caustics across the pool, biased towards the shallow bank where the bed shows through
+	// and suppressed under foam so the shoreline stays a clean white wash.
+	float caustic = caustic_pattern(world_pos.xz * caustic_scale);
+	// Broad patches moving slowly across the pool, so the filaments appear in pools of light
+	// rather than at even strength everywhere.
+	float patches = 0.35 + 0.65 * (0.5 + 0.5 * sin(world_pos.x * 0.6 + TIME * 0.18)
+		* cos(world_pos.z * 0.5 - TIME * 0.22));
+	float shallow_bias = 0.55 + 0.45 * (1.0 - smoothstep(0.1, 1.2, thickness));
+	surface += caustic_color.rgb * caustic * caustic_strength * patches * shallow_bias
+		* (1.0 - foam * 0.6);
 
 	ALBEDO = mix(surface, foam_color.rgb, foam * 0.7 * foam_strength);
 	ALPHA = max(mix(water_color.a, deep_color.a, depth_mix), foam * 0.75 * foam_strength);
