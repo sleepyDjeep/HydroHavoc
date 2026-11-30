@@ -88,6 +88,16 @@ fi
 
 echo "OK: simulation invariants hold."
 
+echo "== run loop =="
+# The wave clock, the piece budget, the rain hand-off and the win/lose transitions. The
+# director is driven with a fake clock, then the real scene is booted to check the wiring.
+if ! "$GODOT" --headless --path "$ROOT" --script "res://tests/run_loop_test.gd"; then
+	echo "FAIL: the run loop broke." >&2
+	exit 1
+fi
+
+echo "OK: run loop holds."
+
 echo "== donor name policy =="
 if ! "$GODOT" --headless --path "$ROOT" --script "res://tests/name_policy_test.gd"; then
 	echo "FAIL: donor name policy broke." >&2

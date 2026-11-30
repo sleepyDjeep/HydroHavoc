@@ -21,6 +21,12 @@ signal toggle_aspect_ratio_requested()
 @onready var btn_ability_1: Button = $RootControl/BottomBar/BtnAbility1
 @onready var btn_ability_2: Button = $RootControl/BottomBar/BtnAbility2
 @onready var btn_ability_3: Button = $RootControl/BottomBar/BtnAbility3
+@onready var wave_label: Label = $RootControl/TopBar/RunBox/WaveLabel
+@onready var clock_label: Label = $RootControl/TopBar/RunBox/ClockLabel
+@onready var pieces_label: Label = $RootControl/TopBar/RunBox/PiecesLabel
+@onready var run_over_layer: Control = $RootControl/RunOverLayer
+@onready var run_over_title: Label = $RootControl/RunOverLayer/Panel/VBox/RunOverTitle
+@onready var run_over_score: Label = $RootControl/RunOverLayer/Panel/VBox/RunOverScore
 
 const ABILITY_LABELS: Array[String] = ["[1] Flash Freeze", "[2] Solar Ray", "[3] Seismic Anchor"]
 
@@ -29,6 +35,7 @@ var toast_timer: float = 0.0
 
 func _ready() -> void:
 	toast_panel.visible = false
+	run_over_layer.visible = false
 	_setup_theme_styling()
 
 func _process(delta: float) -> void:
@@ -64,6 +71,28 @@ func update_drain_meter(spilled: float, threshold: float) -> void:
 
 func update_vip(donor: String, amount: int) -> void:
 	vip_label.text = "MVP Gifter: " + donor + " (" + str(amount) + " pts)"
+
+## Wave clock, wave number and remaining pieces. During the break the clock counts down to
+## the next wave instead of down to the loss, because there is no rain then.
+func update_run(wave: int, wave_count: int, time_left: float, pieces_left: int, state: int) -> void:
+	wave_label.text = "WAVE %d / %d" % [maxi(wave, 1), wave_count]
+	pieces_label.text = "PIECES %d" % pieces_left
+	if state == RunDirector.State.BREAK:
+		clock_label.text = "NEXT WAVE IN %d s" % int(ceil(maxf(time_left, 0.0)))
+		clock_label.modulate = Color(0.6, 0.85, 1.0)
+	else:
+		var seconds: int = int(ceil(maxf(time_left, 0.0)))
+		clock_label.text = "%d:%02d" % [seconds / 60, seconds % 60]
+		clock_label.modulate = Color(1.0, 1.0, 1.0) if seconds > 10 else Color(1.0, 0.35, 0.3)
+
+func show_run_over(won: bool, score: int, wave: int, wave_count: int) -> void:
+	run_over_title.text = "ARENA CLEARED" if won else "ARENA LOST"
+	run_over_title.modulate = Color(0.35, 1.0, 0.55) if won else Color(1.0, 0.35, 0.3)
+	run_over_score.text = "SCORE %d - WAVE %d / %d" % [score, maxi(wave, 1), wave_count]
+	run_over_layer.visible = true
+
+func hide_run_over() -> void:
+	run_over_layer.visible = false
 
 func update_ability_cooldowns(cooldowns: Array[float]) -> void:
 	var buttons: Array[Button] = [btn_ability_1, btn_ability_2, btn_ability_3]

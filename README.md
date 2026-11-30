@@ -2,7 +2,7 @@
 
 A 2.5D water-puzzle game in the spirit of *Wetrix*, built in Godot 4.7 with a streamer audience in mind: viewers drop water and props into the arena you are trying to keep above sea level.
 
-**Status: prototype.** The simulation, placement rules, scoring on evaporation, four floating prop classes and a mock audience-event dock are in place. There is no round structure, no win/lose condition, and no live platform connection yet. See [What works](#what-works) and [What is not built yet](#what-is-not-built-yet) before assuming any feature exists.
+**Status: prototype.** The simulation, placement rules, scoring on evaporation, four floating prop classes, a five-wave run loop with win/lose, and a mock audience-event dock are in place. There is no live platform connection, no menu, pause, settings, audio or save, and no public build. See [What works](#what-works) and [What is not built yet](#what-is-not-built-yet) before assuming any feature exists.
 
 ![HydroHavoc, early build capture with procedural placeholder art](screenshot_props_slice.png)
 
@@ -15,6 +15,7 @@ A 2.5D water-puzzle game in the spirit of *Wetrix*, built in Godot 4.7 with a st
 - **Water simulation** — a 32x32 heightfield stepped at a fixed 30 Hz with explicit flux advection (`scripts/core/fluid_sim.gd`). Water flows downhill, drains over the arena rim, and total spilled volume is accumulated separately from what is still on the field.
 - **Placement** — a rotating polyomino queue with six piece kinds: wall (upper), trench (downer), water drop, fireball, bomb and sponge (`scripts/core/piece_manager.gd`). 11 shape templates, 4 pieces visible in the queue.
 - **Abilities on `1` / `2` / `3`** — Flash Freeze (10 s cooldown), Solar Ray (4 s), Seismic Anchor (12 s). Each is gated by its own cooldown and the HUD buttons show the remaining seconds and disable themselves (`scripts/core/game_manager.gd`, `scripts/ui/game_hud.gd`).
+- **Five-wave run loop** — a wave hands out a finite piece budget (16, 15, 14, 13, 12) and rains at a fixed rate (0.7, 0.9, 1.1, 1.3, 1.5 L/s). The drain meter is the clock: crossing 35 L of spill ends the run, clearing all five waves wins it, and each clear pays `400 x wave`. A six-second break sits between waves, `R` starts a fresh run from the over screen, and the top bar shows the wave, the clock and the pieces left (`scripts/core/run_director.gd`). The rain rates are measured, not guessed: a passive arena spills 15.8 L per 45 s wave at 0.4 L/s, 31.5 L at 0.8 and 47.3 L at 1.2, so wave 1 tolerates an idle player while wave 5 overflows one about 27 s in. The ramp assumes the player boils, freezes or digs; it has **not** been play-tested by a human yet.
 - **Scoring** — only evaporation scores. Boiling standing water with a fireball, Solar Ray or sponge raises a multiplier; the multiplier decays back to 1x after 5 s without a boil.
 - **Spill pressure** — spilled volume fills the drain meter against a 35 L earthquake threshold. Crossing it shatters random wall cells, shakes the camera and resets the meter. It does not end the run.
 - **Floating props** — four classes with distinct geometry: rubber duck, gift crate (`assets/models/props/gift_crate.glb`), heavy anchor and streamer mascot (`assets/models/characters/streamer_mascot.glb`). Each class is normalised to a target height between 1.35 m (crate) and 2.6 m (anchor) so it is identifiable at 720p from the default camera, with a donor nameplate above it. They are buoyant, drift with surface flow, tilt with the wave field, boil away for bonus points inside a steam radius and plunge if they reach the rim. Spawning is capped at 36 mascot-equivalents of live props (mascot 1.0, anchor 0.6, crate 0.5, duck 0.4 — 36 mascots, or a mixed pile of about 64), so gift spam cannot walk the frame past 60 fps; a refused gift shows a `PROP LIMIT REACHED` toast and logs a warning.
@@ -23,7 +24,6 @@ A 2.5D water-puzzle game in the spirit of *Wetrix*, built in Godot 4.7 with a st
 
 ## What is not built yet
 
-- **No run loop.** There are no waves, rounds, timers, budget, or game over. The economy described in the product plan (rising water per wave, enclose → clear → score) does not exist.
 - **No real platform integration.** No Twitch EventSub, TikTok Live, Kick or YouTube connection. `StreamEventManager` only holds mock helpers; a bridge process is planned but not started.
 - **No menu, pause, settings, audio, or save.** One hand-built starting map.
 - **No public build.** The Windows and Web presets exist (`export_presets.cfg`), but nothing is published and the Web export has never been verified in a browser by this project. The old GitHub Pages demo was a pre-Phase-0 export and has been withdrawn until the run loop exists.
@@ -42,6 +42,7 @@ A 2.5D water-puzzle game in the spirit of *Wetrix*, built in Godot 4.7 with a st
 | Ability 1 — Flash Freeze (10 s) | `1` |
 | Ability 2 — Solar Ray (4 s) | `2` |
 | Ability 3 — Seismic Anchor (12 s) | `3` |
+| Restart after the run ends | `R` |
 | Inject a test donation | `Tab` (debug shortcut, see the mock dock in the HUD) |
 
 ## Donor names on screen
@@ -102,6 +103,7 @@ Last checked on 2026-11-24 with Godot 4.7.2:
 - Boot, input and HUD are part of the gate: `tests/boot_test.gd` presses `ability_1`/`ability_2`/`ability_3` through the real `InputMap` and asserts each starts its cooldown (10/4/12 s), greys its HUD button and refuses to re-fire while cooling, then re-arms at zero; it lays the HUD out in a 1920x1080 SubViewport and asserts the water and drain meters clear the score box, and walks every runtime string for non-ASCII text.
 - Float height is part of the gate too: `tests/float_height.gd` pins each class's submerge fraction, y offset and the resulting draft (`SUBMERGE_FRACTION * height - offset`: duck 0.33 m, crate 0.088 m, anchor 0.21 m, mascot 0.21 m), then settles each prop into a real 2 m basin of a real `FluidSim` through its own `_process` and checks the geometry lands there — including the anchor's bed clearance, which is the rule that actually runs in deep water.
 - Rendered silhouettes are pinned separately in `tests/prop_silhouette_720p.json` (duck 59x55, crate 41x57, anchor 74x85, mascot 73x95 px, nameplate line 26 px; the keyed captures hide the water, so each silhouette is the prop's own pixels rather than what the waterline happens to leave showing). `tests/measure_props.gd` reproduces them to the pixel — it seeds the world, waits for the frame to stop changing, and four consecutive runs measured 0.0% drift — and it is the gate's last step wherever a display exists; headless runs skip it with a message instead of failing. The baseline also records the engine build, renderer, GPU and MSAA level that produced it. Pixel numbers are asserted only where a run matches that environment; anywhere else the harness prints a `SOFT COMPARISON` header listing every field that differs and reports `SOFT-PASS`/`SOFT-DIFF` without failing, so another GPU or a driver update cannot present itself as a prop-size regression.
+- The run loop is part of the gate: `tests/run_loop_test.gd` drives the wave director with a fake clock (budgets, rain accrual, wave clear and bonus, break, win, loss, no placement after the end) and then boots the real scene to check that a frame's rain reaches the field and the conservation ledger, that a placement spends a piece, that crossing the drain threshold ends the run with the overlay, and that a restart begins a fresh run. 36 checks.
 - A scripted windowed boot of `scenes/main.tscn` ran 37 assertions with 0 failures: all four prop classes spawned with distinct geometry, the top-bar meters were measured clear of the score box, abilities `1`/`2`/`3` bound to the expected keycodes and applied their cooldowns, and no non-ASCII text was left in runtime strings.
 
 Not verified: performance, the web export, the 9:16 layout on a portrait canvas, and any real platform API.

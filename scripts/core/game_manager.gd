@@ -49,14 +49,22 @@ var water_mesh_revision: int = -1
 var sim_steps_last_frame: int = 0
 var prop_cap_alert_timer: float = 0.0
 var props_refused: int = 0
+# The wave structure (five waves, finite piece budgets, rising rain, win/lose). Owns no
+# nodes, so tests can drive it with a fake clock; see scripts/core/run_director.gd.
+var run: RunDirector
+## Harnesses that own the clock (tests/measure_props.gd) switch the wave clock off, so the
+## wave's rain cannot move the water level under a pixel capture. The run is otherwise
+## untouched: score, HUD and placement gates behave as normal.
+var waves_active: bool = true
 
 func _ready() -> void:
 	_init_simulation()
 	_init_cursor_pool()
 	_init_event_listeners()
-	_update_cursor_visuals()
-	hud.update_queue_display(piece_manager.queue)
-	hud.update_score(score, multiplier)
+	_start_run()
+
+func set_waves_active(active: bool) -> void:
+	waves_active = active
 
 func _init_simulation() -> void:
 	sim = FluidSim.new()
@@ -72,7 +80,9 @@ func _init_simulation() -> void:
 	water_builder = WaterMeshBuilder.new(water_material)
 	prop_manager.setup(sim)
 
-	# Initial flat island with starter walls around the center
+## One flat island with a starter reservoir in the middle. Re-applied on every restart, so
+## a run always begins from the same arena.
+func _build_starter_map() -> void:
 	for y in range(FluidSim.GRID_SIZE):
 		for x in range(FluidSim.GRID_SIZE):
 			# Base elevation of 1.0
@@ -90,8 +100,59 @@ func _init_simulation() -> void:
 		for x in range(13, 19):
 			sim.add_water(x, y, 1.2)
 
+## The whole run: score, cooldowns, arena, props, piece queue and the wave director. Called
+## from _ready() and from the restart key once a run is over.
+func _start_run() -> void:
+	score = 0
+	multiplier = 1.0
+	combo_timer = 0.0
+	screen_shake_intensity = 0.0
+	is_frozen = false
+	freeze_timer = 0.0
+	for i in range(ability_cooldowns.size()):
+		ability_cooldowns[i] = 0.0
+	sim_accum = 0.0
+	prop_cap_alert_timer = 0.0
+	props_refused = 0
+	cursor_grid_pos = Vector2i(16, 16)
+
+	for prop in prop_manager.active_props.duplicate():
+		if is_instance_valid(prop):
+			prop.queue_free()
+	prop_manager.active_props.clear()
+
+	sim.reset()
+	_build_starter_map()
 	rebuild_terrain()
-	rebuild_water()
+	rebuild_water(true)
+
+	piece_manager = PieceManager.new()
+	hud.update_queue_display(piece_manager.queue)
+	hud.update_score(score, multiplier)
+	hud.hide_run_over()
+	_update_cursor_visuals()
+
+	# The old director is dropped here; its signals die with it, so a restart cannot leave a
+	# stale wave clock driving the new run.
+	run = RunDirector.new()
+	run.wave_started.connect(_on_run_wave_started)
+	run.wave_cleared.connect(_on_run_wave_cleared)
+	run.run_finished.connect(_on_run_finished)
+	run.start()
+	hud.update_run(run.wave, RunDirector.WAVE_COUNT, run.time_left, run.pieces_left, run.state)
+
+func _on_run_wave_started(wave: int, pieces: int, rain_per_second: float, _seconds: float) -> void:
+	hud.show_alert("WAVE %d / %d" % [wave, RunDirector.WAVE_COUNT],
+		"%d pieces - rain %.1f L/s - keep the drain down" % [pieces, rain_per_second],
+		Color(0.3, 0.85, 1.0))
+
+func _on_run_wave_cleared(wave: int, bonus: int) -> void:
+	score += bonus
+	hud.update_score(score, multiplier)
+	hud.show_alert("WAVE %d CLEARED" % wave, "+%d wave bonus" % bonus, Color(0.3, 0.9, 0.4))
+
+func _on_run_finished(won: bool) -> void:
+	hud.show_run_over(won, score, run.wave, RunDirector.WAVE_COUNT)
 
 func _init_cursor_pool() -> void:
 	# Pool up to 16 cursor cubes for polyomino previews
@@ -129,6 +190,9 @@ func _process(delta: float) -> void:
 	_handle_freeze(delta)
 	_handle_ability_cooldowns(delta)
 	prop_cap_alert_timer = maxf(0.0, prop_cap_alert_timer - delta)
+	# Rains the wave's water into the field before this frame's sim steps, so the level the
+	# player sees is the level the mix is stepped with.
+	_tick_run(delta)
 
 	# Fluid simulation stepped at fixed tick rate, with a per-frame catch-up cap. Without
 	# it a single long frame (a stream hitch, a shader compile) asks for a dozen steps,
@@ -157,7 +221,23 @@ func _process(delta: float) -> void:
 	if sim.total_spilled_water >= SPILL_THRESHOLD:
 		_trigger_earthquake()
 
+func _tick_run(delta: float) -> void:
+	if run == null or not waves_active:
+		return
+	run.tick(delta)
+	var rain_volume: float = run.take_rain()
+	if rain_volume > 0.0:
+		sim.rain(rain_volume)
+	hud.update_run(run.wave, RunDirector.WAVE_COUNT, run.time_left, run.pieces_left, run.state)
+
 func _handle_input(_delta: float) -> void:
+	# A finished run owns the keyboard: restart, and nothing else. Returning here also keeps
+	# the restart key from rotating a piece on the same press.
+	if run != null and run.is_over():
+		if Input.is_action_just_pressed("restart_run"):
+			_start_run()
+		return
+
 	var moved: bool = false
 	if Input.is_action_just_pressed("move_left"):
 		cursor_grid_pos.x = clampi(cursor_grid_pos.x - 1, 1, FluidSim.GRID_SIZE - 2)
@@ -226,6 +306,15 @@ func _update_cursor_visuals() -> void:
 func _apply_current_piece() -> void:
 	var piece: PieceManager.PieceData = piece_manager.current_piece
 	if not piece:
+		return
+
+	# Placement is a wave resource now: the queue is endless, the budget is not.
+	if run != null and not run.is_playing():
+		hud.show_alert("WAVE BREAK", "Placement reopens with the next wave.", Color(0.6, 0.65, 0.7))
+		return
+	if run != null and not run.use_piece():
+		hud.show_alert("NO PIECES LEFT", "Survive the wave - the next budget lands in the break.",
+			Color(1.0, 0.55, 0.15))
 		return
 
 	var cells: Array[Vector2i] = piece_manager.get_current_cells()
@@ -329,6 +418,9 @@ func _trigger_earthquake() -> void:
 
 	sim.total_spilled_water = 0.0
 	rebuild_terrain()
+	# The drain is the run's clock now: crossing it is the loss, not a reset.
+	if run != null:
+		run.lose()
 
 func _on_stream_action(donor: String, action: String, val: int, _platform: String) -> void:
 	var half: float = float(FluidSim.GRID_SIZE) * 0.5

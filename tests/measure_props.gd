@@ -332,6 +332,19 @@ func _run() -> void:
 	# recorded in, so the reference numbers stay comparable and every run starts at the same
 	# level.
 	main.set_process(false)
+	# The wave clock off too. With it running, the wave's rain wets every dry cell with a
+	# film, which used to leave this harness's "add water where it is dry" basin test with
+	# nothing to add: the props then settled 0.3 m lower and every height failed. The capture
+	# owns the world, so it stops the clock rather than describing a wetter arena.
+	main.set_waves_active(false)
+	# The wave-start alert is a banner across the middle of the frame, exactly where the
+	# props are; with the HUD clock stopped it would sit there for the whole capture.
+	main.hud.set_process(false)
+	main.hud.toast_panel.visible = false
+	# The placement cursor is a translucent green preview that sits wherever the next piece
+	# would land - over the mascot, as it happens. It is UI, not a prop, so it is hidden: an
+	# opaque silhouette must be the prop's own pixels.
+	main.cursor_root.visible = false
 	for i in range(PRE_SETTLE_TICKS):
 		main.call("_process", DT)
 	await process_frame
@@ -480,6 +493,9 @@ func _run() -> void:
 			continue
 
 		var sil: Dictionary = _key_area(frame)
+		# Keep the exact frame the number came from: a silhouette failure is then a picture to
+		# look at (.verify/keyed_<prop>.png), not just a number to argue with.
+		frame.save_png(OUT_DIR + "/keyed_" + spec[2] + ".png")
 		print("%-14s %2d x %2d px, %5d area, y=%.2f, screen=(%.0f,%.0f)" %
 			[spec[1], sil["w"], sil["h"], sil["area"], prop.position.y, center.x, center.y])
 		lines.append("%s w=%d h=%d area=%d" % [spec[1], sil["w"], sil["h"], sil["area"]])

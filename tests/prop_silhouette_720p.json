@@ -9,13 +9,13 @@
 	"nameplate_line_px": 26,
 	"props": {
 		"Gift Crate": {
-			"area": 1945,
+			"area": 1946,
 			"h": 57,
 			"w": 41,
 			"y": 2.2223
 		},
 		"Heavy Anchor": {
-			"area": 2591,
+			"area": 2592,
 			"h": 85,
 			"w": 74,
 			"y": 1.25
@@ -27,9 +27,9 @@
 			"y": 2.326
 		},
 		"Streamer Mascot": {
-			"area": 1551,
+			"area": 1740,
 			"h": 95,
-			"w": 73,
+			"w": 74,
 			"y": 2.2068
 		}
 	},

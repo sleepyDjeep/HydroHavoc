@@ -153,6 +153,19 @@ func get_fluid_velocity_at_world_pos(world_x: float, world_z: float) -> Vector2:
 	var vz: float = (flux_s[idx] - flux_n[idx]) / maxf(w, 0.5)
 	return Vector2(vx, vz)
 
+## Wave rain: volume arrives evenly across the whole grid, the way a round's rising water
+## does. Spread evenly rather than at random cells so the level is the same everywhere and
+## the only thing that decides where it pools is the terrain the player built. Goes through
+## total_added_water so the conservation ledger sees it (see tests/sim_invariants.gd).
+func rain(volume: float) -> void:
+	if volume <= 0.0:
+		return
+	var per_cell: float = volume / float(CELL_COUNT)
+	for i in range(CELL_COUNT):
+		water[i] += per_cell
+	total_added_water += volume
+	water_revision += 1
+
 func inject_splash_wave(world_x: float, world_z: float, volume: float) -> void:
 	var half: float = GRID_SIZE * 0.5
 	var cx: int = int(floor(world_x + half))
