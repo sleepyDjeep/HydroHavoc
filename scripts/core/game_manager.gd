@@ -115,6 +115,11 @@ func _init_simulation() -> void:
 	# Bright moving caustic filaments in the pool. Shader-only and built from TIME and world
 	# position, so it needs neither the depth buffer nor the screen copy and runs on WebGL 2.
 	water_material.set_shader_parameter("caustic_strength", 0.14)
+	# The mirror camera is reflected through the mean plane; the shader projects each fragment's
+	# actual world position back through that camera, so the sample follows the cell's height
+	# instead of assuming the fragment sits on the plane.
+	water_material.set_shader_parameter("reflection_projection", 1.0)
+	water_material.set_shader_parameter("reflection_height_scale", 0.08)
 	# Compatibility (the web renderer) has no dependable depth read for the foam and its screen
 	# copy is white, so both are switched off there rather than painting the pool milk-white.
 	var web: bool = OS.has_feature("web")
@@ -259,6 +264,7 @@ func _process(delta: float) -> void:
 	# Rebuilds only when the simulation revision moved (see rebuild_water)
 	rebuild_water()
 	water_reflection.update(water_builder.water_level)
+	water_material.set_shader_parameter("reflection_plane_y", water_builder.water_level)
 
 	# Update HUD telemetry
 	hud.update_water_stats(sim.active_water_volume, WATER_CAPACITY)

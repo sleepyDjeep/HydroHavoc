@@ -30,6 +30,18 @@ uniform float foam_strength : hint_range(0.0, 1.0) = 1.0;
 // the default top-down camera instead of only at grazing angles.
 uniform sampler2D reflection_texture : hint_default_black, filter_linear;
 uniform float planar_strength : hint_range(0.0, 1.0) = 0.85;
+// The mirror pass is rendered from one camera reflected through the pool's mean plane, but
+// each fragment samples it as if it had been mirrored through a plane at its own surface
+// height: the height offset below is that per-cell plane selection. A cell sitting on the
+// mean plane samples exactly where the old screen UV did; a crest or trough pulls its own
+// reflection back onto itself instead of leaving it on the averaged plane. The offset is
+// bounded UV units, so the one rendered mirror cannot smear across the pool; the tilt of the
+// facet beyond its height is still an approximation of the one-plane pass.
+uniform float reflection_plane_y = 1.5;
+uniform float reflection_height_scale : hint_range(0.0, 0.5) = 0.08;
+// 1 applies the per-cell correction; 0 restores the old screen-UV sample. Both builds use the
+// corrected path; the switch exists so a capture can prove the difference on one frozen frame.
+uniform float reflection_projection : hint_range(0.0, 1.0) = 1.0;
 // Caustic light: the bright filaments sunlight focuses through a moving surface. This is a
 // procedural look, not a photon simulation - it rides on the water colour and is strongest
 // over the shallow bank, where the pool floor is visible through the surface.
@@ -104,7 +116,11 @@ void fragment() {
 	// The reflection camera is a proper (not winding-flipped) camera, so its image is mirrored
 	// on x relative to the water fragment; flip the sample back. Sampling at SCREEN_UV lines
 	// the mirrored geometry up with the prop standing above it.
-	vec3 mirrored = texture(reflection_texture, vec2(1.0 - SCREEN_UV.x, SCREEN_UV.y)).rgb;
+	vec2 screen_uv = vec2(1.0 - SCREEN_UV.x, SCREEN_UV.y);
+	vec2 cell_uv = screen_uv;
+	cell_uv.y += (world_pos.y - reflection_plane_y) * reflection_height_scale;
+	vec2 mirror_uv = mix(screen_uv, cell_uv, reflection_projection);
+	vec3 mirrored = texture(reflection_texture, mirror_uv).rgb;
 	vec3 reflection = mix(sky_color.rgb, mirrored, planar_strength);
 	float reflectivity = clamp(0.35 + 0.65 * fresnel, 0.0, 1.0) * reflection_strength;
 	surface = mix(surface, reflection, reflectivity);

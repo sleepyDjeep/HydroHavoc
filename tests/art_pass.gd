@@ -93,6 +93,13 @@ func _run() -> void:
 		"water shader generates caustics from world position and time")
 	_ok(water.get_shader_parameter("caustic_strength") != null,
 		"water material sets the caustic strength")
+	_ok("reflection_plane_y" in water_uniforms and "reflection_height_scale" in water_uniforms,
+		"water shader takes the per-cell reflection plane and height scale")
+	_ok("world_pos.y - reflection_plane_y" in water_code and "reflection_projection" in water_code,
+		"the mirror lookup is offset by the cell's height above the mean plane")
+	_ok(is_equal_approx(float(water.get_shader_parameter("reflection_height_scale")), 0.08),
+		"water material sets a non-zero per-cell height scale",
+		str(water.get_shader_parameter("reflection_height_scale")))
 
 	# The planar reflection is a second camera, not a shader-only look: it has to exist, render
 	# to a viewport, and skip both the water (or it would recurse) and the nameplates (or their
@@ -152,6 +159,15 @@ func _run() -> void:
 		main.sim.add_water(2, 2, 1.0)
 		main.rebuild_water(true)
 		await process_frame
+		var plane_before: float = float(water.get_shader_parameter("reflection_plane_y"))
+		main.sim.add_water(20, 20, 20.0)
+		main.rebuild_water(true)
+		await process_frame
+		var plane_after: float = float(water.get_shader_parameter("reflection_plane_y"))
+		_ok(is_equal_approx(plane_after, main.water_builder.water_level)
+				and not is_equal_approx(plane_after, plane_before),
+			"the reflection plane follows the pool's surface height",
+			"%.3f -> %.3f m" % [plane_before, plane_after])
 		var after: PackedByteArray = main.water_builder.wetness_bytes
 		_ok(after != before, "the wetness map follows the water")
 

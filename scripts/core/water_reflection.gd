@@ -30,7 +30,6 @@ var viewport: SubViewport
 var mirror_camera: Camera3D
 var texture: ViewportTexture
 var _size: Vector2i = Vector2i.ZERO
-var _frames: int = 0
 
 func setup(camera: Camera3D, water_mesh: MeshInstance3D) -> void:
 	source_camera = camera
